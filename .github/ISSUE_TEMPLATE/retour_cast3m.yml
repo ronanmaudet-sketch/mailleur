@@ -1,29 +1,42 @@
 name: Retour après un essai Cast3M
-description: Partager le résultat d’un essai, qu’il ait réussi ou non.
+description: Indiquer si le maillage Mailleur s’ouvre dans Cast3M et où l’essai a bloqué.
+title: "[Essai Cast3M] "
 body:
   - type: markdown
     attributes:
       value: |
-        Merci d’avoir essayé l’[exemple Cast3M](https://github.com/ronanmaudet-sketch/mailleur/tree/main/examples/cast3m_pilot). Quelques lignes suffisent. Ce retour sera public.
-  - type: input
-    id: environnement
-    attributes:
-      label: Système et version de Cast3M
-      placeholder: macOS ARM64, Cast3M 2026.0
-    validations:
-      required: true
+        Tu peux répondre dès le premier essai de la [pièce STEP de démonstration](https://github.com/ronanmaudet-sketch/mailleur/tree/main/docs/essai_cast3m). Une réussite nous aide aussi à savoir sur quels postes l’exemple fonctionne. Ton retour sera public sur GitHub.
   - type: dropdown
     id: resultat
     attributes:
-      label: Résultat de l’essai
+      label: As-tu réussi à ouvrir le maillage dans Cast3M ?
       options:
-        - Le calcul est allé au bout
-        - Le calcul a démarré puis s’est arrêté
-        - Je n’ai pas pu lancer le calcul
+        - Oui, Cast3M a lu le maillage
+        - J’ai tenté l’import, mais Cast3M n’a pas pu lire le maillage
+        - Je me suis arrêté avant l’import dans Cast3M
     validations:
       required: true
+  - type: dropdown
+    id: etape
+    attributes:
+      label: À quelle étape as-tu rencontré la première difficulté ?
+      options:
+        - Aucune difficulté
+        - Téléchargement ou choix de l’archive
+        - Installation ou lancement de Mailleur
+        - Ouverture du STEP ou génération du maillage
+        - Export du maillage vers UNV
+        - Lancement de Cast3M ou lecture du maillage
+        - Affichage ou exploitation du résultat après import
+        - Autre étape
+  - type: input
+    id: environnement
+    attributes:
+      label: Système et versions de Mailleur et de Cast3M
+      description: Indique les versions que tu connais.
+      placeholder: Par exemple macOS sur Apple Silicon, Mailleur rc11, Cast3M 2026.0
   - type: textarea
     id: retour
     attributes:
-      label: Qu’est-ce qui t’a aidé ou freiné ?
-      description: Si tu peux, indique le parcours utilisé, l’étape concernée et tes remarques sur les unités ou les groupes. Pour partager un journal, retire les chemins et données privés.
+      label: Qu’as-tu observé ?
+      description: Si tu le souhaites, décris le résultat ou copie la ligne d’erreur utile. Retire les noms de personnes, les chemins privés et les informations confidentielles.

@@ -1,0 +1,20 @@
+Essayer le résultat de Mailleur 1.0.0rc11 dans Cast3M
+
+1. Extraire tous les fichiers de ce ZIP dans un même dossier.
+2. Depuis ce dossier, lancer Cast3M sur verifier.dgibi.
+   Exemple de commande pour la version testée : castem26 verifier.dgibi
+   Adapter le nom du lanceur à l’installation locale.
+3. Rechercher IMPORT_MAILLEUR_OK dans le journal. Le cas contient
+   417 nœuds, 60 hexaèdres à 20 nœuds et 100 quadrilatères de frontière.
+
+Le fichier mesh.unv contient le maillage en millimètres. Le script contrôle
+son import et ses groupes dans Cast3M. L’essai a été réalisé avec Cast3M
+2026.0 sur Mac Apple Silicon. Ce ZIP s’utilise avec Cast3M déjà installé.
+
+Guide illustré, pièce STEP et commande pour refaire le maillage :
+https://github.com/ronanmaudet-sketch/mailleur/blob/v1.0.0-rc11/docs/essai_cast3m/README.md
+
+Le maillage s’est-il ouvert sur votre poste ?
+https://github.com/ronanmaudet-sketch/mailleur/issues/new?template=retour_cast3m.yml
+
+Code et exemple distribués sous GPLv3 ou ultérieure (voir LICENSE).

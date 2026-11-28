@@ -22,13 +22,19 @@ def _identifies_as_direct(path, identity):
     return version.returncode == 0 and version.stdout.strip() == CORE_VERSION.encode("ascii")
 
 
-def find_core(root: Path) -> Path | None:
-    override = os.environ.get("ATELIER_CORE")
+def bundled_core_path() -> Path:
+    """Chemin relatif du noyau de l’archive pour le poste courant."""
     name = "mailleur-core.exe" if sys.platform == "win32" else "mailleur-core"
     system = f"{sys.platform}-{platform.machine().lower()}"
+    return Path("rust_core", "bin", system, name)
+
+
+def find_core(root: Path) -> Path | None:
+    override = os.environ.get("ATELIER_CORE")
+    bundled = bundled_core_path()
     candidates = [Path(override).expanduser()] if override else [
-        root / "rust_core" / "target" / "release" / name,
-        root / "rust_core" / "bin" / system / name,
+        root / "rust_core" / "target" / "release" / bundled.name,
+        root / bundled,
     ]
     for path in candidates:
         try:

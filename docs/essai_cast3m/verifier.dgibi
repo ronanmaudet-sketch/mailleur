@@ -1,0 +1,22 @@
+* SPDX-License-Identifier: GPL-3.0-or-later
+* Lancer depuis le dossier qui contient mesh.unv (coordonnees en mm).
+OPTI 'DIME' 3 'ECHO' 0 ;
+TAB1 = LIRE 'UNV' 'mesh.unv' ;
+NNO = NBNO (TAB1.'NOEUDS') ;
+NHEX = NBEL (TAB1.'@CU20') ;
+NVOL = NBEL (TAB1.'DOMAIN') ;
+NQUA = NBEL (TAB1.'@QUA8') ;
+NFRO = NBEL (TAB1.'BOUNDARY') ;
+MESS 'NOEUDS=' NNO ;
+MESS 'HEXA20=' NHEX ;
+MESS 'DOMAINE=' NVOL ;
+MESS 'QUA8=' NQUA ;
+MESS 'FRONTIERE=' NFRO ;
+OK1 = (NNO EGA 417) ET (NHEX EGA 60) ;
+OK2 = (NVOL EGA 60) ET (NQUA EGA 100) ;
+SI (OK1 ET OK2 ET (NFRO EGA 100)) ;
+    MESS 'IMPORT_MAILLEUR_OK' ;
+SINON ;
+    MESS 'IMPORT_MAILLEUR_A_VERIFIER' ;
+FINSI ;
+FIN ;

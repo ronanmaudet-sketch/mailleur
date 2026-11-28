@@ -15,7 +15,20 @@ jobs:
       matrix:
         os: [ubuntu-26.04, macos-15-intel, windows-latest]
         python: ["3.11", "3.12"]
+        include:
+          - os: ubuntu-26.04
+            package: Linux-x86_64
+          - os: macos-15-intel
+            package: macOS-x86_64
+          - os: windows-latest
+            package: Windows-x86_64
+          - os: macos-15
+            python: "3.12"
+            package: macOS-arm64
     steps:
+      - name: Conserver les octets du manifeste sous Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
@@ -44,6 +57,23 @@ jobs:
         run: python -m compileall -q atelier mailleur scripts
       - name: Tests
         run: python -m unittest discover -s tests -v
+      - name: Préparer et essayer le téléchargement sur cette plateforme
+        if: matrix.python == '3.12'
+        shell: bash
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"].replace("rc", "-rc"))')
+          archive="dist/Mailleur-${version}-${PACKAGE}.zip"
+          python scripts/package_native_release.py --with-native --output "$archive"
+          python scripts/check_release_archive.py "$archive"
+      - name: Conserver les fichiers de distribution vérifiés
+        if: matrix.python == '3.12'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: distribution-${{ matrix.package }}
+          path: dist/Mailleur-*.zip*
+          if-no-files-found: error
       - name: Conserver le diagnostic natif après un échec
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7.0.2

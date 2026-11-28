@@ -1,0 +1,65 @@
+name: Publier les archives vérifiées
+
+on: create
+
+permissions: {}
+concurrency:
+  group: publication-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'publication/v')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PUBLICATION_BRANCH: ${{ github.event.ref }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identifier le code et le contrôle multiplateforme
+        run: |
+          tag="${PUBLICATION_BRANCH#publication/}"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"].replace("rc", "-rc"))')
+          test "$tag" = "v$version"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          run=$(gh run list --repo "$REPO" --workflow tests.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "PREFIX=Mailleur-$version" >> "$GITHUB_ENV"
+          echo "TEST_RUN=$run" >> "$GITHUB_ENV"
+      - name: Récupérer les quatre archives testées, créer les sources et l’essai Cast3M
+        run: |
+          sha256sum --strict --quiet -c MANIFEST_PUBLIC.sha256
+          gh run download "$TEST_RUN" --repo "$REPO" --pattern 'distribution-*' --dir telechargements
+          mkdir -p dist
+          for platform in Linux-x86_64 Windows-x86_64 macOS-arm64 macOS-x86_64; do
+            archive="$PREFIX-$platform.zip"
+            folder="telechargements/distribution-$platform"
+            (cd "$folder" && sha256sum --strict -c "$archive.sha256" && unzip -tq "$archive")
+            cp "$folder/$archive" "$folder/$archive.sha256" dist/
+          done
+          python3 scripts/package_native_release.py --output "dist/$PREFIX.zip"
+          python3 -m zipfile -c "dist/$PREFIX-essai-Cast3M.zip" docs/essai_cast3m/LIRE_EN_PREMIER.txt docs/essai_cast3m/mesh.unv docs/essai_cast3m/verifier.dgibi docs/essai_cast3m/step-vers-hexaedres.png LICENSE
+          (cd dist && sha256sum "$PREFIX-essai-Cast3M.zip" > "$PREFIX-essai-Cast3M.zip.sha256" && sha256sum --strict -c ./*.sha256)
+      - name: Publier la préversion
+        run: |
+          if gh api "repos/$REPO/git/ref/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; then
+            echo "Ce tag existe déjà. La publication exige un nouveau tag." >&2
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          **Pour essayer dans Cast3M**, télécharger **$PREFIX-essai-Cast3M.zip**, extraire ses fichiers et ouvrir \`verifier.dgibi\` depuis le dossier de \`mesh.unv\`. Le résultat attendu est **417 nœuds et 60 hexaèdres quadratiques**.
+
+          **Pour générer ses propres maillages**, choisir le ZIP Windows, Linux ou Mac correspondant à son processeur. Il contient le noyau Rust compilé. Python 3.11 à 3.13 et une connexion Internet pour la première installation sont nécessaires. Le ZIP sans nom de plateforme contient les sources.
+
+          [Guide illustré](https://github.com/$REPO/blob/$RELEASE_TAG/docs/essai_cast3m/README.md) · [Retour d’essai Cast3M](https://github.com/$REPO/issues/new?template=retour_cast3m.yml) · [Tests des archives](https://github.com/$REPO/actions/runs/$TEST_RUN)
+          NOTES
+          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — extrusions STEP et essai Cast3M" --notes-file "$RUNNER_TEMP/notes.md"
