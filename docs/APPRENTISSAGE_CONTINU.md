@@ -1,10 +1,10 @@
 # Apprendre sur une géométrie nouvelle
 
-## Utilisation du moteur direct (rc10)
+## Utilisation du moteur direct (rc11)
 
 Le bouton **Apprendre sur cette pièce** et la commande `learn` essaient des réglages de taille sur la géométrie ouverte. En surface chaque essai utilise des quadrilatères. En volume il utilise des hexaèdres. L’ordre par défaut est 2. Le générateur construit les cellules et leurs nœuds directement, puis vérifie la qualité globale et celle des zones critiques. Une famille manuelle différente est refusée pour l’apprentissage.
 
-La boîte, le rectangle, le quadrilatère convexe, la plaque à un trou circulaire et les extrusions compatibles constituent les principaux cas pris en charge. Une CAO importée exige une décomposition en blocs qui reste à développer. Une grille structurée utilise ses divisions et ses progressions pour régler la résolution. Les champs locaux isotropes ne sont pas disponibles sur ce parcours.
+La boîte, le rectangle, le quadrilatère convexe, la plaque à un trou circulaire et les extrusions compatibles constituent les principaux cas pris en charge. Une [extrusion STEP à section polygonale convexe](IMPORTS_NATIFS.md#générer-des-hexaèdres-depuis-un-step) peut aussi être maillée et évaluée par la recherche sur pièce. Les autres CAO importées demandent encore un découpage pris en charge. Une grille structurée utilise ses divisions et ses progressions pour régler la résolution. Les champs locaux isotropes ne sont pas disponibles sur ce parcours.
 
 Depuis le dossier du projet avec l’environnement activé, cet exemple lance la recherche sur une plaque percée et écrit ses résultats dans `resultats_plaque`.
 
@@ -14,7 +14,7 @@ python -m atelier learn examples/apprentissage_plaque_zones.json -o resultats_pl
 
 Le [second exemple](../examples/apprentissage_volume_zone.json) applique un contrôle à une face de contact et au volume d’une boîte. Le rapport `report.json` donne la méthode de génération, la famille effectivement contrôlée et les mesures de qualité. `experience.json` décrit les essais et la recette retenue. Une recette mémorisée est rejouée et contrôlée au prochain calcul.
 
-La mémoire active se trouve dans `experience_quad_hex/` sous le dossier de travail, ou dans le dossier choisi avec `--memory`. L’index et le modèle portent le champ `element_policy` de valeur `direct_quad_hex`. Le programme conserve à part les historiques antérieurs et refuse de les utiliser comme base d’un nouvel entraînement quad/hex. L’entraînement sur un corpus emploie le profil `direct_quad_hex`.
+La mémoire active se trouve dans `experience_quad_hex/` sous le dossier de travail, ou dans le dossier choisi avec `--memory`. L’index et le modèle portent le champ `element_policy` de valeur `direct_quad_hex`. Le programme conserve à part les historiques antérieurs et refuse de les utiliser comme base d’un nouvel entraînement quad/hex. Les profils de corpus `direct_quad_hex` (six familles) et `direct_quad_hex_extended` (quinze familles) acceptent la même politique quad/hex. La [campagne étendue](CORPUS_ET_LANGAGES.md#campagne-étendue-rc11) compare leurs réglages candidats à une référence fixe.
 
 ## Archive des parcours rc3 à rc6
 

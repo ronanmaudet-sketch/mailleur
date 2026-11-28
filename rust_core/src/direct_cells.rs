@@ -3,6 +3,7 @@
 //! Every requested cell, including its order-two nodes, is emitted in one pass
 //! from a logical grid. The CAD adapter remains responsible for classification
 //! and independent Jacobian/quality checks before publishing a mesh.
+use crate::step_extrusion::Extrusion;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -257,6 +258,12 @@ fn coordinates(n: usize, ratio: f64) -> R<Vec<f64>> {
 #[derive(Clone)]
 enum Footprint {
     Quad([[f64; 2]; 4]),
+    // One corner, the next edge midpoint, the centroid, the previous midpoint.
+    Sector {
+        quad: [[f64; 2]; 4],
+        next_side: usize,
+        previous_side: usize,
+    },
     Ring {
         center: [f64; 2],
         radius: f64,
@@ -270,7 +277,7 @@ enum Footprint {
 impl Footprint {
     fn map(&self, u: f64, v: f64) -> [f64; 2] {
         match self {
-            Self::Quad(q) => {
+            Self::Quad(q) | Self::Sector { quad: q, .. } => {
                 let w = [(1. - u) * (1. - v), u * (1. - v), u * v, (1. - u) * v];
                 let mut p = [0.; 2];
                 for i in 0..4 {
@@ -319,6 +326,18 @@ impl Footprint {
                     }
                 }
             }
+            Self::Sector {
+                next_side,
+                previous_side,
+                ..
+            } => {
+                if constant(0, 0.) {
+                    labels.push(format!("outer_{previous_side}"));
+                }
+                if constant(1, 0.) {
+                    labels.push(format!("outer_{next_side}"));
+                }
+            }
             Self::Ring { side, .. } => {
                 if constant(0, 0.) {
                     labels.push("hole_0".into());
@@ -343,7 +362,8 @@ impl Footprint {
     }
 }
 #[derive(Clone)]
-struct Mapping {
+struct Mapping<'a> {
+    extrusion: Option<&'a Extrusion>,
     footprint: Footprint,
     depth: f64,
     factor: f64,
@@ -352,14 +372,14 @@ struct Mapping {
     axis: Point,
     angle: f64,
 }
-impl Mapping {
+impl Mapping<'_> {
     fn point(&self, p: Point) -> Point {
         let xy = self.footprint.map(p[0], p[1]);
-        let mut x = [
-            xy[0] * self.factor * self.scale,
-            xy[1] * self.factor * self.scale,
-            p[2] * self.depth * self.factor * self.scale,
-        ];
+        let raw = match self.extrusion {
+            Some(extrusion) => extrusion.point(xy[0], xy[1], p[2]),
+            None => [xy[0], xy[1], p[2] * self.depth],
+        };
+        let mut x = raw.map(|coordinate| coordinate * self.factor * self.scale);
         if self.angle != 0. {
             let c = self.angle.cos();
             let s = self.angle.sin();
@@ -686,9 +706,52 @@ fn footprints(project: &Value) -> R<(Vec<Footprint>, f64, f64, f64, bool)> {
     Ok((patches, radial, u.max(v), depth, false))
 }
 
+fn step_footprints(extrusion: &Extrusion) -> (Vec<Footprint>, f64, f64, f64, bool) {
+    let section = &extrusion.section;
+    let depth = extrusion.length();
+    let length = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    if let &[a, b, c, d] = section.as_slice() {
+        return (
+            vec![Footprint::Quad([a, b, c, d])],
+            length(a, b).max(length(c, d)),
+            length(a, d).max(length(b, c)),
+            depth,
+            false,
+        );
+    }
+    let n = section.len();
+    let center: [f64; 2] =
+        std::array::from_fn(|k| section.iter().map(|p| p[k]).sum::<f64>() / n as f64);
+    let midpoints: Vec<[f64; 2]> = (0..n)
+        .map(|i| std::array::from_fn(|k| 0.5 * (section[i][k] + section[(i + 1) % n][k])))
+        .collect();
+    let mut length_max: f64 = 0.;
+    let mut sectors = Vec::with_capacity(n);
+    for i in 0..n {
+        let prev = (i + n - 1) % n;
+        length_max = length_max
+            .max(length(section[i], midpoints[i]))
+            .max(length(center, midpoints[i]));
+        sectors.push(Footprint::Sector {
+            quad: [section[i], midpoints[i], center, midpoints[prev]],
+            next_side: i,
+            previous_side: prev,
+        });
+    }
+    (sectors, length_max, length_max, depth, false)
+}
+
 /// Build a direct structured grid on supported parametric CAD primitives.
 /// Requested unsupported geometry/family/controls are errors, never fallbacks.
 pub fn generate(project: &Value, factor: f64) -> R<DirectMesh> {
+    generate_on_domain(project, factor, None)
+}
+
+pub fn generate_on_domain(
+    project: &Value,
+    factor: f64,
+    extrusion: Option<&Extrusion>,
+) -> R<DirectMesh> {
     if !factor.is_finite() || factor <= 0. {
         return Err("Facteur d'unité invalide".into());
     }
@@ -756,7 +819,10 @@ pub fn generate(project: &Value, factor: f64) -> R<DirectMesh> {
     if project["repair"]["enabled"] == true {
         return Err("Une réparation CAO peut modifier la topologie ; désactiver la réparation pour ce bloc paramétrique direct".into());
     }
-    let (patches, lu, lv, depth, closed_surface) = footprints(project)?;
+    let (patches, lu, lv, depth, closed_surface) = match extrusion {
+        Some(domain) => step_footprints(domain),
+        None => footprints(project)?,
+    };
     if closed_surface && family != Family::Quad && family != Family::Triangle {
         return Err("La surface fermée de boîte exige triangles ou quadrilatères".into());
     }
@@ -807,6 +873,12 @@ pub fn generate(project: &Value, factor: f64) -> R<DirectMesh> {
         for i in 0..3 {
             ratios[i] = positive(&a[i], "Progression", 1.)?;
         }
+    }
+    if extrusion.is_some()
+        && patches.len() > 1
+        && (divisions[0] != divisions[1] || ratios[0] != ratios[1])
+    {
+        return Err("Pour raccorder les secteurs du STEP, nx et ny ainsi que les progressions rx et ry doivent être égaux".into());
     }
     let [nx, ny, nz] = divisions;
     let base = if closed_surface {
@@ -884,6 +956,7 @@ pub fn generate(project: &Value, factor: f64) -> R<DirectMesh> {
     let mut builder = Builder::new(order, complete, lu.max(lv).max(depth) * factor * scale)?;
     for footprint in &patches {
         let mapping = Mapping {
+            extrusion,
             footprint: footprint.clone(),
             depth,
             factor,

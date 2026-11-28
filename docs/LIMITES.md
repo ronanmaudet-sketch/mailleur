@@ -26,12 +26,13 @@ plus complexes sont importés à partir d'une CAO déjà préparée.
 
 ## Types d'éléments et qualité
 
-Le parcours classique génère des triangles et des tétraèdres. Les nouveaux
-blocs paramétriques compatibles permettent la génération directe de
-quadrilatères, hexaèdres, prismes et pyramides aux ordres 1 ou 2. La
-recombinaison est refusée. Le [guide rc6](EVOLUTIONS_RC6.md) précise les
-primitives acceptées et les contrôles incompatibles. La décomposition
-automatique de volumes CAO arbitraires en blocs hexaédriques reste à développer.
+Le mode automatique construit des quadrilatères en surface et des hexaèdres en volume.
+Les familles explicites restent disponibles en mode manuel. Sur les primitives,
+le [guide du générateur](EVOLUTIONS_RC6.md) précise les contrôles disponibles aux ordres 1 et 2.
+À partir de la rc11, une extrusion STEP d’un seul polygone strictement convexe à
+arêtes droites et faces planes peut être découpée en blocs hexaédriques conformes.
+Les perçages dans une extrusion importée, les congés, les cavités et les assemblages
+restent hors du domaine de cette reconnaissance. [Conditions de l’import STEP](IMPORTS_NATIFS.md)
 
 Les éléments d'ordre 2 sont conservés seulement dans les formats et types
 effectivement pris en charge par les convertisseurs. Une conversion qui ne

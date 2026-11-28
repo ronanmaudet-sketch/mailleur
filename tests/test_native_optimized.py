@@ -77,6 +77,43 @@ class OptimizedNativeTransport(unittest.TestCase):
             self.session._call(rejected, directory)
         self.assertFalse((directory / "mesh.msh").exists())
 
+    def test_api_keeps_preview_on_disk_and_preserves_strict_cell_diagnostics(self):
+        from atelier.api import MeshingClient
+        from unittest.mock import patch
+
+        project = json.loads((Path(__file__).resolve().parents[1] / "examples/direct_quad.json").read_text())
+        project["mesh"]["structured"]["grading"][0] = 1.4
+        project["quality_policy"] = {"minimum_quality": .65, "poor_threshold": .65, "strict": True}
+        client = MeshingClient(self.root / "api")
+        self.addCleanup(client.cancel)
+        with self.assertRaisesRegex(RuntimeError, "qualité"):
+            client.generate(project)
+        rejected = client._session.last_attempt_directory
+        quality = json.loads((rejected / "quality_rejection.json").read_text())["quality"]
+        self.assertEqual(quality["evaluated_elements"], 48)
+        self.assertEqual(quality["poor_count"], 12)
+        self.assertFalse((rejected / "mesh.msh").exists())
+        sample = next(s for s in quality["poor_samples"] if s["element_tag"] == 73)
+        self.assertEqual(sample["source_entity_tag"], 1)
+        self.assertAlmostEqual(sample["center"][0] * 1000., .1163, places=4)
+        self.assertAlmostEqual(sample["center"][1] * 1000., 5.5)
+
+        project["mesh"]["structured"]["grading"][0] = 1.
+        original = Path.read_bytes
+
+        def require_no_display_read(path):
+            if path.name == "preview.json":
+                raise AssertionError("MeshingClient requested unused display data")
+            return original(path)
+
+        with patch.object(Path, "read_bytes", require_no_display_read):
+            result = client.generate(project)
+        self.assertEqual(result.report["quality"]["poor_count"], 0)
+        saved = json.loads((result.directory / "preview.json").read_bytes())
+        desktop = self.session.generate(project)
+        self.assertEqual(saved, desktop["preview"])
+        self.assertEqual(result.report["quality"], desktop["report"]["quality"])
+
     def test_streamed_source_digest_detects_a_late_byte_change(self):
         from atelier.native import file_digest
         path = self.root / "source.step"

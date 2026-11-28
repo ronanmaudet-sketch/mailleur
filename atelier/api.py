@@ -145,7 +145,7 @@ class MeshingClient:
     def __init__(self, workspace: Path | str, *, timeout=300):
         self.workspace = Path(workspace).expanduser().resolve()
         self.timeout = _positive_seconds(timeout, "timeout")
-        self._session = NativeSession(self.workspace, timeout=self.timeout)
+        self._session = NativeSession(self.workspace, timeout=self.timeout, load_preview=False)
         self._cancelled = threading.Event()
         self._lock = threading.RLock()
         self._deadline = None

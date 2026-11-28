@@ -1,0 +1,878 @@
+{
+  "version": "1.0.0rc11",
+  "built_from_base": "e006d5a9df27738048bb8d1363ffbac43f5e7975",
+  "tested_utc": "2026-11-19T19:57:07.075977+00:00",
+  "system": "27.2.1",
+  "arch": "arm64",
+  "python": "3.13.9",
+  "engine_id": "mailleur.structured-direct.quad-hex.v1",
+  "kernel_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50",
+  "cast3m": {
+    "STEP": {
+      "versions": {
+        "mailleur": "1.0.0rc11",
+        "python": "3.13.9",
+        "gmsh": "4.15.2",
+        "native_kernel": "mailleur-core 1.0.0-rc.11",
+        "native_kernel_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50"
+      },
+      "domain": "rust_direct_structured",
+      "cell_counts": {
+        "SEG3": 32,
+        "QUA8": 40,
+        "CU20": 16
+      },
+      "nodes": 141,
+      "units": {
+        "input": "mm",
+        "internal": "m",
+        "export": "mm"
+      },
+      "source_step": {
+        "file": "eprouvette.step",
+        "sha256": "7b7a02de8c4cc9afa9b3e5efeac541e0080eeced688da37068dd3a9d99148a40"
+      },
+      "checks": [
+        {
+          "marker": "MAILLEUR_NODES",
+          "actual": 141.0,
+          "expected": 141,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_ELEMENTS",
+          "actual": 88.0,
+          "expected": 88,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_TYPE_SEG3",
+          "actual": 32.0,
+          "expected": 32,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_TYPE_QUA8",
+          "actual": 40.0,
+          "expected": 40,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_TYPE_CU20",
+          "actual": 16.0,
+          "expected": 16,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_000",
+          "actual": 40.0,
+          "expected": 40,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_000",
+          "actual": 122.0,
+          "expected": 122,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_001",
+          "actual": 16.0,
+          "expected": 16,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_001",
+          "actual": 141.0,
+          "expected": 141,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_002",
+          "actual": 4.0,
+          "expected": 4,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_002",
+          "actual": 21.0,
+          "expected": 21,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_003",
+          "actual": 4.0,
+          "expected": 4,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_003",
+          "actual": 21.0,
+          "expected": 21,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_004",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_004",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_005",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_005",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_006",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_006",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_007",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_007",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_008",
+          "actual": 32.0,
+          "expected": 32,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_008",
+          "actual": 60.0,
+          "expected": 60,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_009",
+          "actual": 40.0,
+          "expected": 40,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_009",
+          "actual": 122.0,
+          "expected": 122,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_010",
+          "actual": 16.0,
+          "expected": 16,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_010",
+          "actual": 141.0,
+          "expected": 141,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MIN_1",
+          "actual": 0.0,
+          "expected": 0.0,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 1e-12,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MAX_1",
+          "actual": 2.0,
+          "expected": 2.0,
+          "relative_tolerance": 1e-09,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MIN_2",
+          "actual": 0.0,
+          "expected": 0.0,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 1e-12,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MAX_2",
+          "actual": 1.0,
+          "expected": 1.0,
+          "relative_tolerance": 1e-09,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MIN_3",
+          "actual": 0.0,
+          "expected": 0.0,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 1e-12,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MAX_3",
+          "actual": 1.0,
+          "expected": 1.0,
+          "relative_tolerance": 1e-09,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_UMAX",
+          "actual": 9.52381e-05,
+          "expected": 9.523809523809524e-05,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_UERROR",
+          "actual": 6.09864e-19,
+          "maximum": 9.523809523809525e-13,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_YERROR",
+          "actual": 1.81265e-19,
+          "maximum": 9.523809523809525e-13,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_ZERROR",
+          "actual": 2.86297e-19,
+          "maximum": 9.523809523809525e-13,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_YMIN",
+          "actual": -1.42857e-05,
+          "expected": -1.4285714285714285e-05,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_ZMIN",
+          "actual": -1.42857e-05,
+          "expected": -1.4285714285714285e-05,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_SMIN",
+          "actual": 10.0,
+          "expected": 10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_SMAX",
+          "actual": 10.0,
+          "expected": 10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_FORCE_X",
+          "actual": 10.0,
+          "expected": 10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_REACTION_X",
+          "actual": -10.0,
+          "expected": -10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        }
+      ],
+      "result": true,
+      "solver": {
+        "version": "2026.0",
+        "launcher_name": "castem26",
+        "launcher_sha256": "a7cfe91534b771e6d6034fa82849ff6a9aa6e7a1e774008c5c3e40551c9a13b2",
+        "binary": {
+          "name": "bin_Cast3M_Darwin_EDURE_26",
+          "sha256": "51b785909dc1cf0c37beb419a2a4d2034b65a6438d97237180a25626c965b907",
+          "format": "Mach-O 64-bit executable arm64"
+        },
+        "returncode": 0,
+        "error_levels": [
+          0
+        ],
+        "memory_mib": 1024,
+        "fortran_flags": [
+          "IEEE_INVALID_FLAG"
+        ],
+        "elapsed_seconds": 0.48467387500022596
+      },
+      "analytical": {
+        "units": "mm / N / N/mm2",
+        "young": 210000.0,
+        "poisson": 0.3,
+        "traction": 10.0,
+        "maximum_axial_displacement": 9.523809523809524e-05,
+        "maximum_transverse_contraction": 1.4285714285714285e-05,
+        "applied_force": 10.0,
+        "reaction_force": -10.0
+      }
+    },
+    "primitive": {
+      "versions": {
+        "mailleur": "1.0.0rc11",
+        "python": "3.13.9",
+        "gmsh": "4.15.2",
+        "native_kernel": "mailleur-core 1.0.0-rc.11",
+        "native_kernel_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50"
+      },
+      "domain": "rust_direct_structured",
+      "cell_counts": {
+        "SEG3": 32,
+        "QUA8": 40,
+        "CU20": 16
+      },
+      "nodes": 141,
+      "units": {
+        "input": "mm",
+        "internal": "m",
+        "export": "mm"
+      },
+      "source_step": null,
+      "checks": [
+        {
+          "marker": "MAILLEUR_NODES",
+          "actual": 141.0,
+          "expected": 141,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_ELEMENTS",
+          "actual": 88.0,
+          "expected": 88,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_TYPE_SEG3",
+          "actual": 32.0,
+          "expected": 32,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_TYPE_QUA8",
+          "actual": 40.0,
+          "expected": 40,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_TYPE_CU20",
+          "actual": 16.0,
+          "expected": 16,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_000",
+          "actual": 40.0,
+          "expected": 40,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_000",
+          "actual": 122.0,
+          "expected": 122,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_001",
+          "actual": 16.0,
+          "expected": 16,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_001",
+          "actual": 141.0,
+          "expected": 141,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_002",
+          "actual": 4.0,
+          "expected": 4,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_002",
+          "actual": 21.0,
+          "expected": 21,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_003",
+          "actual": 4.0,
+          "expected": 4,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_003",
+          "actual": 21.0,
+          "expected": 21,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_004",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_004",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_005",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_005",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_006",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_006",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_007",
+          "actual": 8.0,
+          "expected": 8,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_007",
+          "actual": 37.0,
+          "expected": 37,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_008",
+          "actual": 32.0,
+          "expected": 32,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_008",
+          "actual": 60.0,
+          "expected": 60,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_009",
+          "actual": 40.0,
+          "expected": 40,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_009",
+          "actual": 122.0,
+          "expected": 122,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_G_010",
+          "actual": 16.0,
+          "expected": 16,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_GN_010",
+          "actual": 141.0,
+          "expected": 141,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MIN_1",
+          "actual": 0.0,
+          "expected": 0.0,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 1e-12,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MAX_1",
+          "actual": 2.0,
+          "expected": 2.0,
+          "relative_tolerance": 1e-09,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MIN_2",
+          "actual": 0.0,
+          "expected": 0.0,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 1e-12,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MAX_2",
+          "actual": 1.0,
+          "expected": 1.0,
+          "relative_tolerance": 1e-09,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MIN_3",
+          "actual": 0.0,
+          "expected": 0.0,
+          "relative_tolerance": 0.0,
+          "absolute_tolerance": 1e-12,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_MAX_3",
+          "actual": 1.0,
+          "expected": 1.0,
+          "relative_tolerance": 1e-09,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_UMAX",
+          "actual": 9.52381e-05,
+          "expected": 9.523809523809524e-05,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_UERROR",
+          "actual": 6.09864e-19,
+          "maximum": 9.523809523809525e-13,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_YERROR",
+          "actual": 1.81265e-19,
+          "maximum": 9.523809523809525e-13,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_ZERROR",
+          "actual": 2.86297e-19,
+          "maximum": 9.523809523809525e-13,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_YMIN",
+          "actual": -1.42857e-05,
+          "expected": -1.4285714285714285e-05,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_ZMIN",
+          "actual": -1.42857e-05,
+          "expected": -1.4285714285714285e-05,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_SMIN",
+          "actual": 10.0,
+          "expected": 10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_SMAX",
+          "actual": 10.0,
+          "expected": 10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_FORCE_X",
+          "actual": 10.0,
+          "expected": 10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        },
+        {
+          "marker": "MAILLEUR_REACTION_X",
+          "actual": -10.0,
+          "expected": -10.0,
+          "relative_tolerance": 2e-06,
+          "absolute_tolerance": 0.0,
+          "passed": true
+        }
+      ],
+      "result": true,
+      "solver": {
+        "version": "2026.0",
+        "launcher_name": "castem26",
+        "launcher_sha256": "a7cfe91534b771e6d6034fa82849ff6a9aa6e7a1e774008c5c3e40551c9a13b2",
+        "binary": {
+          "name": "bin_Cast3M_Darwin_EDURE_26",
+          "sha256": "51b785909dc1cf0c37beb419a2a4d2034b65a6438d97237180a25626c965b907",
+          "format": "Mach-O 64-bit executable arm64"
+        },
+        "returncode": 0,
+        "error_levels": [
+          0
+        ],
+        "memory_mib": 1024,
+        "fortran_flags": [
+          "IEEE_INVALID_FLAG"
+        ],
+        "elapsed_seconds": 0.48737345799963805
+      },
+      "analytical": {
+        "units": "mm / N / N/mm2",
+        "young": 210000.0,
+        "poisson": 0.3,
+        "traction": 10.0,
+        "maximum_axial_displacement": 9.523809523809524e-05,
+        "maximum_transverse_contraction": 1.4285714285714285e-05,
+        "applied_force": 10.0,
+        "reaction_force": -10.0
+      }
+    }
+  },
+  "python_tests": {
+    "passed": 222,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 30.93
+  },
+  "rust_tests": {
+    "passed": 145,
+    "failed": 0,
+    "ignored": 0
+  },
+  "automatic_generation": [
+    {
+      "geometry": "quad",
+      "order": 1,
+      "domain_type": "quad",
+      "domain_cells": 48,
+      "nodes": 63,
+      "generation_method": "rust_direct_structured",
+      "direct_high_order_nodes": false,
+      "minimum_quality": 1.0,
+      "cell_counts": {
+        "line": 28,
+        "quad": 48
+      },
+      "generation_api_seconds": 0.08085508399926766,
+      "kernel_seconds": 0.00254225
+    },
+    {
+      "geometry": "quad",
+      "order": 2,
+      "domain_type": "quad8",
+      "domain_cells": 48,
+      "nodes": 173,
+      "generation_method": "rust_direct_structured",
+      "direct_high_order_nodes": true,
+      "minimum_quality": 1.0,
+      "cell_counts": {
+        "line3": 28,
+        "quad8": 48
+      },
+      "generation_api_seconds": 0.07791995799925644,
+      "kernel_seconds": 0.002535042
+    },
+    {
+      "geometry": "hex",
+      "order": 1,
+      "domain_type": "hexahedron",
+      "domain_cells": 72,
+      "nodes": 140,
+      "generation_method": "rust_direct_structured",
+      "direct_high_order_nodes": false,
+      "minimum_quality": 1.0,
+      "cell_counts": {
+        "line": 52,
+        "quad": 108,
+        "hexahedron": 72
+      },
+      "generation_api_seconds": 0.09849558300084027,
+      "kernel_seconds": 0.011043
+    },
+    {
+      "geometry": "hex",
+      "order": 2,
+      "domain_type": "hexahedron20",
+      "domain_cells": 72,
+      "nodes": 477,
+      "generation_method": "rust_direct_structured",
+      "direct_high_order_nodes": true,
+      "minimum_quality": 0.9999999999999999,
+      "cell_counts": {
+        "line3": 52,
+        "quad8": 108,
+        "hexahedron20": 72
+      },
+      "generation_api_seconds": 0.11545316699994146,
+      "kernel_seconds": 0.007126709
+    }
+  ]
+}

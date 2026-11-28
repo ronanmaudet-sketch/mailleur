@@ -20,6 +20,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from atelier import __version__
+
+OUTPUT = ROOT / "output" / __version__
 
 
 def _relative(path):
@@ -54,7 +57,7 @@ def validate_continuous_learning():
     from atelier.projects import default_examples
 
     started = time.monotonic()
-    proof_root = ROOT / "verification" / "direct_quad_hex" / "continuous_learning"
+    proof_root = OUTPUT / "direct_quad_hex" / "continuous_learning"
     proof_root.mkdir(parents=True, exist_ok=True)
     # Each validation invocation starts with an empty, isolated history. Raw
     # older reports are retained under their own session directory.
@@ -201,7 +204,7 @@ def validate_corpus():
     from atelier.native import NativeSession
 
     started = time.monotonic()
-    proof_root = ROOT / "verification" / "direct_quad_hex" / "corpus_48"
+    proof_root = OUTPUT / "direct_quad_hex" / "corpus_48"
     proof_root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
     workspace = proof_root / "sessions" / stamp
@@ -338,10 +341,9 @@ def validate_corpus():
 
 
 def main():
-    from atelier import __version__
     from atelier.native import NativeSession, core_path
     from atelier.projects import default_examples
-    directory = ROOT / "verification" / "rc10" / "native_validation"
+    directory = OUTPUT / "native_validation"
     directory.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
     environment.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -351,7 +353,7 @@ def main():
     (directory / "python_tests.txt").write_text(test_text, encoding="utf-8")
     match = re.search(r"Ran (\d+) tests in ([0-9.]+)s", test_text)
     if tests.returncode:
-        raise RuntimeError("La suite Python a échoué ; consulter verification/rc10/native_validation/python_tests.txt")
+        raise RuntimeError(f"La suite Python a échoué ; consulter {directory / 'python_tests.txt'}")
     cargo = shutil.which("cargo")
     rust_report = {"executed": False, "reason": "Cargo absent ; utiliser les preuves fournies ou installer Rust pour les reproduire"}
     if cargo:
@@ -408,7 +410,6 @@ def main():
               "external_solvers_executed": False,
               "limitations": [f"Essai local exécuté sous {platform.system()} sur {platform.machine()}.",
                               "Relecture de formats testée ; aucun solveur externe exécuté.",
-                              "Reconstruction indépendante, pas restauration du noyau Rust original.",
                               "Remaillage local par entités, sans édition libre d'un sous-ensemble de cellules."]}
     (directory / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"python_tests": report["python_tests"], "rust_tests": rust_report,

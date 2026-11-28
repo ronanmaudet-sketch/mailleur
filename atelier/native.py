@@ -74,10 +74,11 @@ def native_project(project):
 
 
 class NativeSession:
-    def __init__(self, workspace: Path, timeout=300):
+    def __init__(self, workspace: Path, timeout=300, *, load_preview=True):
         self.workspace = Path(workspace).expanduser().resolve()
         (self.workspace / "native").mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
+        self.load_preview = load_preview
         self._process = None
         self._cancelled = threading.Event()
         self._lock = threading.Lock()
@@ -177,7 +178,9 @@ class NativeSession:
         self.last_attempt_directory = directory
         self._call(request, directory)
         report = strict_json((directory / "report.json").read_bytes())
-        preview = strict_json((directory / "preview.json").read_bytes())
+        result = {"report": report, "directory": str(directory)}
+        if self.load_preview:
+            result["preview"] = strict_json((directory / "preview.json").read_bytes())
         if operation == "learn":
             chosen = report.get("experience", {}).get("chosen_project")
             if not isinstance(chosen, dict):
@@ -187,7 +190,6 @@ class NativeSession:
             write_json(directory / "session.json", {"project": chosen, "source": relative_source,
                        "operation": operation, "created_at": datetime.now(timezone.utc).isoformat()})
             write_json(directory / "report.json", report)
-        result = {"report": report, "preview": preview, "directory": str(directory)}
         self.last_directory = directory
         return result
 

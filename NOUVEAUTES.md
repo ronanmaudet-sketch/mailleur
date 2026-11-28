@@ -1,6 +1,13 @@
 # Évolutions de Mailleur
 
-Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine. Pour les contrôles de la version actuelle, consulter [le bilan rc10](verification/rc10/README.md).
+Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine.
+
+## 1.0.0rc11
+
+Cette version ajoute la reconnaissance d’extrusions STEP et leur découpage en blocs,
+optimise le traitement des contrôles de maillage et étend le corpus d’apprentissage.
+Le lanceur vérifie aussi la version du noyau pour éviter de sélectionner un ancien
+binaire lors de la mise à jour. [Résultats, limites et reproduction](verification/rc11/README.md)
 
 ## 1.0.0rc10
 

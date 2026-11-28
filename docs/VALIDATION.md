@@ -1,6 +1,6 @@
 # Protocole de validation
 
-Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine. Pour les contrôles de la version actuelle, consulter [le bilan rc10](../verification/rc10/README.md).
+Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine. Les essais du moteur direct sont regroupés par version. [Bilan rc11](../verification/rc11/README.md) · [Bilan rc10](../verification/rc10/README.md)
 
 Cette page définit les contrôles à exécuter pour une livraison. Elle ne remplace
 pas les sorties de test : le nombre de tests, leurs durées, versions et résultats

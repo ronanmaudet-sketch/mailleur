@@ -1,0 +1,246 @@
+{
+  "protocol": {
+    "threads": 1,
+    "repetitions_per_version": 12,
+    "warmups_per_case_per_version_excluded": 1,
+    "order": "alternating AB/BA; serial; fresh workspace per call; process/window caches warm",
+    "api_ms": "MeshingClient.generate including successful return or rejection; external readback excluded",
+    "validation_ms": "wall time in Rust report for quality, connectivity, preview and diagnostics",
+    "readback": "all accepted native MSH and on corrected plate exported VTU; full quality JSON and preview audited identically",
+    "p95": "linear interpolation, position 0.95*(n-1)"
+  },
+  "binaries": {
+    "avant": {
+      "python_version_of_project": "1.0.0rc10",
+      "python_sha256": {
+        "atelier/api.py": "d951310023825346550c868bae6662ed4a9c3b1fcfd2a192250b853b9e292c47",
+        "atelier/native.py": "9dac0f8bad359faeb6d13e09454c20313e6c06b093d35ad47121157265d71836",
+        "atelier/core_locator.py": "1c2ba624f183199a5c3c107e51d39a38bd40a81f48b22ef2ae4b81d7ac21e061"
+      },
+      "binary": "mailleur-core 1.0.0-rc.10",
+      "binary_sha256": "6b8412c1f06edd36ca8646f3d5323dc0790075e9ae7f4134a386984b115ca42a"
+    },
+    "apres": {
+      "python_version_of_project": "1.0.0rc11",
+      "python_sha256": {
+        "atelier/api.py": "8dad01b98538bec5bafbc00c312e2f705e804d83a762f4e479305b371bca1b52",
+        "atelier/native.py": "ddd89374c6323b1f02f1770cdcf7b1d9fb4cdeba7aa79221be0d3d5d58597b82",
+        "atelier/core_locator.py": "003ae6d652ab94554da8ac52338d971ecbc22108cab79d0c2c62df06e25ae832"
+      },
+      "binary": "mailleur-core 1.0.0-rc.11",
+      "binary_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50"
+    }
+  },
+  "environment": {
+    "system": "Darwin",
+    "macos": "27.2.1",
+    "architecture": "arm64",
+    "python": "3.13.9",
+    "dependencies": {
+      "gmsh": "4.15.2",
+      "meshio": "5.3.5",
+      "numpy": "2.5.5"
+    }
+  },
+  "parity": {
+    "bloc": {
+      "msh": {
+        "nodes": 21129,
+        "counts": {
+          "line3": 208,
+          "quad8": 1728,
+          "hexahedron20": 4608
+        },
+        "geometry_hash": "03ddb73dc338b63633d930c6b854ff2ee9034028980d35b46f55eca2bf3f06e8",
+        "metadata_hash": "31306f78a69d8f266b8b249262fe641db2f29f0e5705295f3fee6aa088ab1a44"
+      },
+      "preview_hash": "ffa60f78a56e9d76889edcc3a5a96fcac619cbdf9a3ff604167f894802fccd32",
+      "domain_hash": "db9b6182a17657123396bc72355e26be2dd34c34b8887a492e3d7db4f7ae2501",
+      "quality_hash": "bd8906c8aa2cb1323df53492e5e312865deefa78f6eb86382afc50476a5c69f4",
+      "quality_min": 0.9999999999999996,
+      "min_det_jac": 1.9531249998490154e-12,
+      "poor_count": 0,
+      "sample_count": 0,
+      "violations": [],
+      "protected_elements": 0,
+      "elements": 4608
+    },
+    "bloc_zones": {
+      "msh": {
+        "nodes": 21129,
+        "counts": {
+          "line3": 208,
+          "quad8": 1728,
+          "hexahedron20": 4608
+        },
+        "geometry_hash": "b51b92eaf4f36e4c2cb98d4369bdd091ef7f0ecc9e93f5b1457216ae723792d9",
+        "metadata_hash": "31306f78a69d8f266b8b249262fe641db2f29f0e5705295f3fee6aa088ab1a44"
+      },
+      "preview_hash": "791bca5c1002b9f873a1b6e2a25f5cb5c074f1b9b22b3b3ea97296ce87c3f34a",
+      "domain_hash": "db9b6182a17657123396bc72355e26be2dd34c34b8887a492e3d7db4f7ae2501",
+      "quality_hash": "6eea542e266da6a1a7f8ba0731db2dc9a2a5540feaae0d6ef047fef3587de14f",
+      "quality_min": 0.6588080951890586,
+      "min_det_jac": 7.020919501246115e-13,
+      "poor_count": 960,
+      "sample_count": 32,
+      "violations": [],
+      "protected_elements": 813,
+      "elements": 4608
+    },
+    "plaque_refusee": {
+      "domain_hash": "987671ac99a20fef7b51736529e1de63382bcb0e6bef771311afd1ef12f3211d",
+      "quality_hash": "579318aea74d12d15557913696dc7e5b68807a7e80eb6a60d334694b48ad89a1",
+      "quality_min": 0.4413126353266848,
+      "min_det_jac": 5.8148449176207986e-08,
+      "poor_count": 12,
+      "sample_count": 12,
+      "violations": [
+        "Qualité minimale 0.441313 inférieure au seuil global 0.65"
+      ],
+      "protected_elements": 0,
+      "elements": 48,
+      "cell_73": {
+        "center": [
+          0.00011629689835241721,
+          0.0055,
+          0.0
+        ],
+        "critical": false,
+        "element_tag": 73,
+        "entity_tag": 1,
+        "quality": 0.4413126353266848,
+        "source_dimension": 2,
+        "source_entity_tag": 1
+      }
+    },
+    "plaque_corrigee": {
+      "msh": {
+        "nodes": 173,
+        "counts": {
+          "line3": 28,
+          "quad8": 48
+        },
+        "geometry_hash": "2bae350a37b494113a8194abb2b11025d9833e04aac3b190c0e709198ccb381b",
+        "metadata_hash": "cb692b421d9503ee1a3ce1f003470cfa04dced32a81b11d591016b75b3107ac1"
+      },
+      "preview_hash": "506d0442ece21b4aefaf48cc776416270a72719348c3e63c87a2318a5dab651e",
+      "vtu_mm": {
+        "nodes": 173,
+        "counts": {
+          "line3": 28,
+          "quad8": 48
+        },
+        "geometry_hash": "77495dd68d4ccb05ec4dc11451032c324da0fc64b64db6ec8b3b1f8e56b85856",
+        "metadata_hash": "6431ef76d36838abb438d89dbe18bee761357aacb6eec84faf84fa7b3188c902"
+      },
+      "domain_hash": "913848a2583d0697a80f049b2390e7f1e153bc2dbd6752707275046ad6d0a83f",
+      "quality_hash": "e1b7b759b3fe721a792bcdb0b033a7a4d6e445189e25417474f20d5e7b82a5a1",
+      "quality_min": 1.0,
+      "min_det_jac": 2.4999999999999014e-07,
+      "poor_count": 0,
+      "sample_count": 0,
+      "violations": [],
+      "protected_elements": 0,
+      "elements": 48
+    }
+  },
+  "results": {
+    "bloc": {
+      "avant": {
+        "api_ms": {
+          "p50": 337.3204374993293,
+          "p95": 352.16475029965295
+        },
+        "validation_ms": {
+          "p50": 107.7978335,
+          "p95": 119.33652849999999
+        }
+      },
+      "apres": {
+        "api_ms": {
+          "p50": 313.1973959989409,
+          "p95": 327.0626377994631
+        },
+        "validation_ms": {
+          "p50": 104.1181875,
+          "p95": 116.91883399999998
+        }
+      }
+    },
+    "bloc_zones": {
+      "avant": {
+        "api_ms": {
+          "p50": 345.1728749996619,
+          "p95": 355.3639418501916
+        },
+        "validation_ms": {
+          "p50": 109.8995,
+          "p95": 112.93532065000001
+        }
+      },
+      "apres": {
+        "api_ms": {
+          "p50": 317.9558960000577,
+          "p95": 332.0873875005418
+        },
+        "validation_ms": {
+          "p50": 108.43700000000001,
+          "p95": 121.47118285
+        }
+      }
+    },
+    "plaque_refusee": {
+      "avant": {
+        "api_ms": {
+          "p50": 53.28902100063715,
+          "p95": 53.86301455027933
+        },
+        "validation_ms": {
+          "p50": 0.307396,
+          "p95": 0.35531424999999994
+        }
+      },
+      "apres": {
+        "api_ms": {
+          "p50": 52.44606250016659,
+          "p95": 54.01647935013898
+        },
+        "validation_ms": {
+          "p50": 0.282625,
+          "p95": 0.3342522
+        }
+      }
+    },
+    "plaque_corrigee": {
+      "avant": {
+        "api_ms": {
+          "p50": 54.283478999423096,
+          "p95": 61.53936684931976
+        },
+        "validation_ms": {
+          "p50": 0.28495800000000004,
+          "p95": 0.30251439999999996
+        }
+      },
+      "apres": {
+        "api_ms": {
+          "p50": 53.88345799929084,
+          "p95": 59.13315000016155
+        },
+        "validation_ms": {
+          "p50": 0.268625,
+          "p95": 0.28245610000000004
+        }
+      }
+    }
+  },
+  "memory_bloc": {
+    "avant": {
+      "api_python_peak_bytes": 12569898
+    },
+    "apres": {
+      "api_python_peak_bytes": 605893
+    }
+  },
+  "memory_method": "one separate tracemalloc measurement per version at 4608 HEX20; Python allocation peak for client.generate, excluding separate native process and independent mesh readback"
+}

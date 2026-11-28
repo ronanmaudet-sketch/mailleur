@@ -124,6 +124,31 @@ class CorpusNativeIntegration(unittest.TestCase):
         self.assertEqual(observed_modes, {"planar", "volume"})
         self.assertEqual(len(families), 6)
 
+    def test_extended_profile_keeps_all_families_and_geometries_disjoint(self):
+        plan = self.session.corpus_plan(self.corpus, structured=30, random=30,
+                                        strategies=1, profile="direct_quad_hex_extended")
+        self.assertEqual(plan["family_count"], 15)
+        cases = self.preview(limit=60)
+        self.assertEqual(len({row["geometry_id"] for row in cases}), 60)
+        partitions = {}
+        for row in cases:
+            family, split, project = row["family"], row["split"], row["project"]
+            self.assertEqual(partitions.setdefault(family, split), split)
+            expected = "hexahedron" if project["mode"] == "volume" else "quadrilateral"
+            self.assertEqual(project["mesh"]["element_shape"], expected)
+            self.assertEqual(project["mesh"]["order"], 2)
+        self.assertEqual([list(partitions.values()).count(k) for k in ("train", "validation", "test")],
+                         [7, 4, 4])
+        self.session.corpus_run(self.corpus, limit=15)
+        for case in self.records():
+            action = case["actions"][0]
+            if case["defect"].startswith("unsupported_"):
+                self.assertTrue(case["reference_inspection_success"])
+                self.assertFalse(action["success"])
+                self.assertEqual(action["failure_kind"], "unsupported_direct_topology")
+            else:
+                self.assertEqual(action["generator"], "rust_direct_structured")
+
     def test_bounded_real_batch_resumes_without_duplicate_cases(self):
         self.plan(structured=24, random=0)
         with patch("atelier.backend.run_project", side_effect=AssertionError("Python meshing forbidden")), \

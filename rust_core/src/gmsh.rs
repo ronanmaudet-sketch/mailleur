@@ -371,6 +371,22 @@ impl Gmsh {
         self.check(ierr)?;
         paired(values?)
     }
+    pub fn entity_type(&self, dim: i32, tag: i32) -> Result<String, String> {
+        let mut output = ptr::null_mut();
+        let mut ierr = 0;
+        invoke!(
+            self,
+            "gmshModelGetEntityType",
+            unsafe extern "C" fn(c_int, c_int, *mut *mut c_char, *mut c_int),
+            dim,
+            tag,
+            &mut output,
+            &mut ierr
+        );
+        let name = self.take_text(output);
+        self.check(ierr)?;
+        Ok(name)
+    }
     pub fn bbox(&self, dim: i32, tag: i32) -> Result<[f64; 6], String> {
         let mut values = [0.0; 6];
         let mut ierr = 0;

@@ -80,7 +80,7 @@ def main(argv=None):
         command.add_argument("--directory", type=Path, required=True)
         command.add_argument("--workspace", type=Path, default=Path.home() / "AtelierMailleur")
         if name == "plan":
-            command.add_argument("--profile", choices=("direct_quad_hex",), default="direct_quad_hex",
+            command.add_argument("--profile", choices=("direct_quad_hex", "direct_quad_hex_extended"), default="direct_quad_hex",
                                  help="corpus de quadrilatères et hexaèdres structurés directs d'ordre 2")
             command.add_argument("--structured", type=nonnegative_int, default=250000)
             command.add_argument("--random", type=nonnegative_int, default=750000)

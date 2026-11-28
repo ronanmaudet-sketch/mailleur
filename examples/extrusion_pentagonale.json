@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "name": "STEP à cinq côtés · extrudé en oblique",
+  "mode": "volume",
+  "units": {
+    "input": "mm",
+    "internal": "m"
+  },
+  "geometry": {
+    "kind": "import"
+  },
+  "mesh": {
+    "element_shape": "automatic",
+    "order": 2,
+    "size": 1.0,
+    "min_size": 0.1,
+    "threads": 1,
+    "structured": {
+      "divisions": [
+        2,
+        2,
+        3
+      ]
+    }
+  },
+  "repair": {
+    "enabled": false
+  }
+}

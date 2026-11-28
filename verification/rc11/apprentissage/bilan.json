@@ -1,0 +1,212 @@
+{
+  "profile": "direct_quad_hex_extended",
+  "plan_id": "3c52e3394ae40e336130dd476d77c4a452dda32706d5d221a5007601929195b3",
+  "seed": 20261119,
+  "native_version": "mailleur-core 1.0.0-rc.11",
+  "engine_id": "mailleur.structured-direct.quad-hex.v1",
+  "native_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50",
+  "system": "Darwin",
+  "architecture": "arm64",
+  "backend_evaluations": 750,
+  "counts": {
+    "cases_with_accepted_mesh": 80,
+    "actions": 600,
+    "meshes_read": 479,
+    "accepted": 316,
+    "quality_rejected": 163,
+    "unsupported_direct_topology": 120,
+    "meshing_failure": 1
+  },
+  "unique_geometries": 150,
+  "distinct_geometry_inputs_ignoring_planar_thickness": 150,
+  "families": {
+    "quad_rectangle": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "hex_compact_box": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "quad_tapered_plate": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "hex_centered_bore": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 0,
+      "cases_with_accepted_mesh": 0
+    },
+    "hex_slender_bar": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "quad_graded_strip": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 8,
+      "cases_with_accepted_mesh": 3
+    },
+    "quad_two_bores": {
+      "split": "train",
+      "cases": 10,
+      "accepted_actions": 0,
+      "cases_with_accepted_mesh": 0
+    },
+    "hex_thin_sheet": {
+      "split": "validation",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "quad_sheared_plate": {
+      "split": "validation",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "quad_eccentric_bore": {
+      "split": "validation",
+      "cases": 10,
+      "accepted_actions": 0,
+      "cases_with_accepted_mesh": 0
+    },
+    "quad_concave_l": {
+      "split": "validation",
+      "cases": 10,
+      "accepted_actions": 0,
+      "cases_with_accepted_mesh": 0
+    },
+    "hex_tapered_extrusion": {
+      "split": "test",
+      "cases": 10,
+      "accepted_actions": 40,
+      "cases_with_accepted_mesh": 10
+    },
+    "quad_large_centered_bore": {
+      "split": "test",
+      "cases": 10,
+      "accepted_actions": 28,
+      "cases_with_accepted_mesh": 7
+    },
+    "hex_thin_ligament": {
+      "split": "test",
+      "cases": 10,
+      "accepted_actions": 0,
+      "cases_with_accepted_mesh": 0
+    },
+    "hex_two_bores": {
+      "split": "test",
+      "cases": 10,
+      "accepted_actions": 0,
+      "cases_with_accepted_mesh": 0
+    }
+  },
+  "dataset_fingerprint": "317e0666b2897d63bca35894d1c3caf8f133ea8d74fc84386ed2147e815d7080",
+  "observations_sha256": "9e7d8173f47a29ccc5fa0d5678e29c4779e4a8f0be61c17de4f376c8a0b89cd0",
+  "model_sha256": "fb7905d65746b56d057ba477510e3fc85dfc2ac3170e8ceadade454f77af1495",
+  "selected_weights_trained": true,
+  "training": {
+    "training_cases": 70,
+    "validation_cases": 40,
+    "test_cases": 40,
+    "epochs_completed": 8,
+    "baseline_order": [
+      "direct_structured_1",
+      "automatic_base",
+      "direct_structured_3",
+      "direct_structured_2"
+    ],
+    "initial_validation": {
+      "baseline_accepted_rate": 0.5,
+      "baseline_reward": 0.43917955741146864,
+      "cases": 40,
+      "examples": 160,
+      "missing_baseline_cases": 0,
+      "model_mse": 0.22410582136502466,
+      "model_reward": 0.43134736747032926,
+      "oracle_reward": 0.46587680685480226,
+      "selected_accepted_rate": 0.5
+    },
+    "training": {
+      "baseline_accepted_rate": 0.6142857142857143,
+      "baseline_reward": 0.5940437531189211,
+      "cases": 70,
+      "examples": 280,
+      "missing_baseline_cases": 0,
+      "model_mse": 0.2085381173065571,
+      "model_reward": 0.5933185806674048,
+      "oracle_reward": 0.6018312759688882,
+      "selected_accepted_rate": 0.6142857142857143
+    },
+    "validation": {
+      "baseline_accepted_rate": 0.5,
+      "baseline_reward": 0.43917955741146864,
+      "cases": 40,
+      "examples": 160,
+      "missing_baseline_cases": 0,
+      "model_mse": 0.21175560263109486,
+      "model_reward": 0.43134736747032926,
+      "oracle_reward": 0.46587680685480226,
+      "selected_accepted_rate": 0.5
+    },
+    "test": {
+      "baseline_accepted_rate": 0.425,
+      "baseline_reward": 0.38695025757920504,
+      "cases": 40,
+      "examples": 160,
+      "missing_baseline_cases": 0,
+      "model_mse": 0.21093216419302951,
+      "model_reward": 0.3855522962512955,
+      "oracle_reward": 0.38982035687084593,
+      "selected_accepted_rate": 0.425
+    },
+    "paired_policy_evaluation": {
+      "test": {
+        "baseline": {
+          "accepted_cases": 17,
+          "attempts": 63,
+          "observed_action_seconds_sum": 2.5965394640000006,
+          "retries": 23
+        },
+        "cases": 40,
+        "maximum_attempts_per_case": 2,
+        "model": {
+          "accepted_cases": 17,
+          "attempts": 63,
+          "observed_action_seconds_sum": 2.506431586000001,
+          "retries": 23
+        }
+      },
+      "validation": {
+        "baseline": {
+          "accepted_cases": 20,
+          "attempts": 60,
+          "observed_action_seconds_sum": 0.638918127,
+          "retries": 20
+        },
+        "cases": 40,
+        "maximum_attempts_per_case": 2,
+        "model": {
+          "accepted_cases": 20,
+          "attempts": 60,
+          "observed_action_seconds_sum": 0.6193940399999999,
+          "retries": 20
+        }
+      }
+    },
+    "deploy_enabled": false,
+    "validation_selection_improvement": -0.007832189941139411
+  },
+  "timing_scope": "Summed durations of recorded native meshing actions with file writing, stopped at acceptance or two attempts; excludes inspection, inference, solver, human intervention.",
+  "solver_error_measured": false
+}

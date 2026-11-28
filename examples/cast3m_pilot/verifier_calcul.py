@@ -64,6 +64,21 @@ def stop(process):
         process.wait(timeout=2)
 
 
+def execute_deck(launcher, folder, deck, memory_mib, timeout):
+    env = os.environ.copy()
+    env["SCRATCHDIR"] = str(folder)
+    command = [str(launcher), "-MEM", f"{memory_mib}Mo", "-NCPU", "1", "-NOSWAP", deck]
+    process = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+    try:
+        raw, _ = process.communicate(timeout=timeout)
+        return process.returncode, raw.decode("utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Délai de calcul Cast3M dépassé") from None
+    finally:
+        stop(process)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="dossier produit par generer_maillage.py")
@@ -94,22 +109,10 @@ def main():
         scratch = Path(scratch)
         for name in names:
             shutil.copyfile(directory / name, scratch / name)
-        env = os.environ.copy()
-        env["SCRATCHDIR"] = str(scratch)
         # Le calcul s'exécute avec les fichiers relatifs dans un dossier
         # temporaire ; les traces du lanceur ne contaminent pas l'exemple.
-        command = [str(launcher), "-MEM", f"{args.memory_mib}Mo", "-NCPU", "1", "-NOSWAP", "traction.dgibi"]
-        process = subprocess.Popen(command, cwd=scratch, env=env, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
-        try:
-            raw, _ = process.communicate(timeout=args.timeout)
-        except subprocess.TimeoutExpired:
-            stop(process)
-            raise RuntimeError("Délai de calcul Cast3M dépassé") from None
-        finally:
-            stop(process)
+        returncode, text = execute_deck(launcher, scratch, "traction.dgibi", args.memory_mib, args.timeout)
     elapsed = time.perf_counter() - started
-    text = raw.decode("utf-8", errors="replace")
     levels = [int(value) for value in re.findall(r"Niveau d.erreur:\s*(\d+)", text)]
     markers = {name: float(value.replace("d", "e").replace("D", "E"))
         for name, value in re.findall(r"^(MAILLEUR_[A-Z0-9_]+)=\s*(" + FLOAT + r")\s*$", text, re.M)}
@@ -163,12 +166,12 @@ def main():
                 binary["format"] = subprocess.run([file_command, "-b", str(candidate)],
                     capture_output=True, text=True, check=True).stdout.strip()
     unchanged = all(sha256(directory / name) == metadata["files_sha256"][name] for name in names)
-    success = (process.returncode == 0 and bool(levels) and levels[-1] == 0
+    success = (returncode == 0 and bool(levels) and levels[-1] == 0
         and "MAILLEUR_VALIDATION_OK" in text and all(check["passed"] for check in checks) and unchanged)
     result = {"schema": "mailleur.cast3m.example.result.v1", "executed_at_utc": datetime.now(timezone.utc).isoformat(),
         "passed": success, "checks": checks, "check_count": len(checks), "input_files_unchanged": unchanged,
         "cast3m": {"version": version, "launcher_name": launcher.name, "launcher_sha256": sha256(launcher),
-                   "binary": binary, "returncode": process.returncode, "error_levels": levels,
+                   "binary": binary, "returncode": returncode, "error_levels": levels,
                    "memory_mib": args.memory_mib,
                    "fortran_flags": ieee, "elapsed_seconds": elapsed},
         "machine": {"os": platform.system(), "os_version": platform.mac_ver()[0] if platform.system() == "Darwin" else platform.release(),

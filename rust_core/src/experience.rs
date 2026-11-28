@@ -18,10 +18,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 type R<T> = Result<T, String>;
 const MEMORY_SCHEMA: &str = "atelier.experience.v1";
 const ENGINE: &str = "4.15.2";
-// rc6 changes direct element recipes and feature semantics. Older experience
-// contexts remain archived and are re-encoded, but are never accepted as an
-// identical numerical request solely because the CAD source is unchanged.
-const CONTEXT_NUMERICS_VERSION: &str = "1.0.0-rc.10";
+// Revalidate cached recipes when the numerical engine changes.
+const CONTEXT_NUMERICS_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_MEMORY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_EVENT_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_CONTEXTS: usize = 1000;

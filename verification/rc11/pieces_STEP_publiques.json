@@ -1,0 +1,127 @@
+{
+  "version": "1.0.0rc11",
+  "date_utc": "2026-11-19T19:56:14.458656+00:00",
+  "kernel_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50",
+  "pieces": [
+    {
+      "name": "screw.step",
+      "sha256": "4b3649a4f5c4f05c7a06a402a91fe2fd7e3cba1615520fbd8c62a62610ad3e69",
+      "url": "https://github.com/Open-Cascade-SAS/OCCT/blob/858dd02fed80c8ca68cf1d70a6e03ecf97f849ca/data/step/screw.step",
+      "project": {
+        "schema_version": 1,
+        "name": "screw",
+        "units": {
+          "input": "mm",
+          "internal": "m"
+        },
+        "mode": "volume",
+        "geometry": {
+          "kind": "import"
+        },
+        "mesh": {
+          "size": 5.287557865883999,
+          "min_size": 2.6437789329419994,
+          "algorithm": "automatic",
+          "element_shape": "automatic",
+          "order": 2,
+          "threads": 1,
+          "max_elements": 100000
+        },
+        "repair": {
+          "enabled": false
+        }
+      },
+      "inspection": {
+        "0": 14,
+        "1": 22,
+        "2": 10,
+        "3": 1
+      },
+      "generation": {
+        "accepted": false,
+        "reason": "CAO importée hors du domaine direct : une extrusion d'un polygone strictement convexe, à faces planes et arêtes droites, sans trou, est requise (topologie incompatible)",
+        "mesh_written": false
+      }
+    },
+    {
+      "name": "linkrods.step",
+      "sha256": "3674e4b01ee0e983c81ed170f0574cda201ad08e0f7b46e05e4f4613400fd5f7",
+      "url": "https://github.com/Open-Cascade-SAS/OCCT/blob/858dd02fed80c8ca68cf1d70a6e03ecf97f849ca/data/step/linkrods.step",
+      "project": {
+        "schema_version": 1,
+        "name": "linkrods",
+        "units": {
+          "input": "mm",
+          "internal": "m"
+        },
+        "mode": "volume",
+        "geometry": {
+          "kind": "import"
+        },
+        "mesh": {
+          "size": 0.639330935397227,
+          "min_size": 0.3196654676986135,
+          "algorithm": "automatic",
+          "element_shape": "automatic",
+          "order": 2,
+          "threads": 1,
+          "max_elements": 100000
+        },
+        "repair": {
+          "enabled": false
+        }
+      },
+      "inspection": {
+        "0": 74,
+        "1": 108,
+        "2": 37,
+        "3": 1
+      },
+      "generation": {
+        "accepted": false,
+        "reason": "CAO importée hors du domaine direct : une extrusion d'un polygone strictement convexe, à faces planes et arêtes droites, sans trou, est requise (nombre de faces)",
+        "mesh_written": false
+      }
+    },
+    {
+      "name": "Schenkel.stp",
+      "sha256": "69df4cb83831b2e0b9e9d7a04c72c893c6dcc82f2c18c4dd2f3280144a6c8088",
+      "url": "https://github.com/FreeCAD/FreeCAD/blob/256fc7eff3379911ab5daf88e10182c509aa8052/data/examples/Schenkel.stp",
+      "project": {
+        "schema_version": 1,
+        "name": "Schenkel",
+        "units": {
+          "input": "mm",
+          "internal": "m"
+        },
+        "mode": "volume",
+        "geometry": {
+          "kind": "import"
+        },
+        "mesh": {
+          "size": 19.375172541055353,
+          "min_size": 9.687586270527676,
+          "algorithm": "automatic",
+          "element_shape": "automatic",
+          "order": 2,
+          "threads": 1,
+          "max_elements": 100000
+        },
+        "repair": {
+          "enabled": false
+        }
+      },
+      "inspection": {
+        "0": 679,
+        "1": 1053,
+        "2": 409,
+        "3": 1
+      },
+      "generation": {
+        "accepted": false,
+        "reason": "CAO importée hors du domaine direct : une extrusion d'un polygone strictement convexe, à faces planes et arêtes droites, sans trou, est requise (nombre de faces)",
+        "mesh_written": false
+      }
+    }
+  ]
+}

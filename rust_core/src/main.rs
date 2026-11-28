@@ -12,6 +12,7 @@ mod learning;
 mod metrics;
 mod quality;
 mod representation;
+mod step_extrusion;
 
 use serde_json::{json, Value};
 use std::{env, fs, path::PathBuf};

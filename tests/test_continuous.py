@@ -176,7 +176,7 @@ class ContinuousNativeIntegration(unittest.TestCase):
         result = self.learn(plate(), max_trials=1)
         self.assert_analysis_mesh(result)
 
-    def test_imported_step_can_be_inspected_but_structured_learning_refuses_it(self):
+    def test_learning_meshed_a_recognized_step_with_direct_hexahedra(self):
         import gmsh
         source = self.root / "unseen.step"
         gmsh.initialize(["fixture", "-nopopup"], readConfigFiles=False)
@@ -194,9 +194,11 @@ class ContinuousNativeIntegration(unittest.TestCase):
         project["mesh"].update(size=1.5, min_size=.5)
         inspected = self.session.inspect(project, source=source)
         self.assertTrue(inspected["report"]["entity_catalog"])
-        with self.assertRaisesRegex(RuntimeError, "géométrie paramétrique|CAO importée"):
-            self.learn(project, source=source, max_trials=1)
-        self.assertEqual(self.session.memory_info()["observations"], 0)
+        result = self.learn(project, source=source, max_trials=1)
+        self.assert_analysis_mesh(result)
+        self.assertEqual(result["report"]["generation"]["element_shape"], "hexahedron")
+        self.assertEqual(result["report"]["generation"]["step_extrusion"]["section_sides"], 4)
+        self.assertGreater(self.session.memory_info()["observations"], 0)
 
     def test_impossible_quality_is_recorded_and_has_no_public_mesh_to_export(self):
         project = plate()

@@ -682,6 +682,7 @@ class AtelierWindow(QMainWindow):
         self.corpus_profile = QComboBox()
         self.corpus_profile.setObjectName("corpusProfile")
         self.corpus_profile.addItem("Quadrilatères et hexaèdres directs", "direct_quad_hex")
+        self.corpus_profile.addItem("Quad/hex étendu · 15 familles et cas difficiles", "direct_quad_hex_extended")
         plan.addRow("Familles du corpus", self.corpus_profile)
         self.corpus_structured = QSpinBox()
         self.corpus_structured.setObjectName("corpusStructured")

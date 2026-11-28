@@ -6,15 +6,20 @@ import platform
 import subprocess
 import sys
 
+from . import __version__
 
 ENGINE_ID = "mailleur.structured-direct.quad-hex.v1"
+CORE_VERSION = "mailleur-core " + __version__.replace("rc", "-rc.")
 
 
 @lru_cache(maxsize=16)
 def _identifies_as_direct(path, identity):
     # Le stat dans la clé invalide le résultat après un remplacement du binaire.
     probe = subprocess.run([str(path), "--engine-id"], capture_output=True, timeout=5)
-    return probe.returncode == 0 and probe.stdout.strip() == ENGINE_ID.encode("ascii")
+    if probe.returncode != 0 or probe.stdout.strip() != ENGINE_ID.encode("ascii"):
+        return False
+    version = subprocess.run([str(path), "--version"], capture_output=True, timeout=5)
+    return version.returncode == 0 and version.stdout.strip() == CORE_VERSION.encode("ascii")
 
 
 def find_core(root: Path) -> Path | None:
@@ -34,5 +39,5 @@ def find_core(root: Path) -> Path | None:
         except (OSError, subprocess.TimeoutExpired):
             pass
     if override:
-        raise ValueError(f"ATELIER_CORE doit désigner le noyau à génération directe compatible : {override}")
+        raise ValueError(f"ATELIER_CORE doit désigner le noyau à génération directe {CORE_VERSION} : {override}")
     return None

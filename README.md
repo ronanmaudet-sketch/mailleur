@@ -1,8 +1,8 @@
-# Atelier Mailleur — 1.0.0rc10
+# Atelier Mailleur — 1.0.0rc11
 
 Le moteur de référence est celui du projet **« Optimiser le mailleur »**. La version publique rc10 reprend le générateur structuré écrit en Rust de l’archive du 19 novembre 2026 (rc6 dans le projet d’origine). En mode automatique, il construit des **quadrilatères en 2D et des hexaèdres en 3D**, d’ordre 2 par défaut, sur les géométries compatibles. Le rapport indique comment les cellules ont été générées. Les formes explicites restent disponibles pour les essais manuels.
 
-[Télécharger les sources](https://github.com/ronanmaudet-sketch/mailleur/archive/refs/heads/main.zip) · [Installer et lancer](#installation-et-lancement) · [Exemple 2D](examples/direct_quad.json) · [Exemple 3D](examples/direct_hex.json) · [API Python](docs/API_ET_COUPLAGE_SOLVEURS.md) · [Préparer un STEP depuis SolidWorks](docs/IMPORTS_NATIFS.md) · [Essai Cast3M](examples/cast3m_pilot/README.md) · [Vérifications de la rc10](verification/rc10/README.md)
+[Optimisations et essais de la rc11](verification/rc11/README.md) · [Installer et lancer](#installation-et-lancement) · [Exemple 2D](examples/direct_quad.json) · [Exemple 3D](examples/direct_hex.json) · [API Python](docs/API_ET_COUPLAGE_SOLVEURS.md) · [Préparer un STEP depuis SolidWorks](docs/IMPORTS_NATIFS.md) · [Essai Cast3M](examples/cast3m_pilot/README.md) · [Vérifications de la rc10](verification/rc10/README.md)
 
 Sur un bloc rectangulaire, le noyau construit la grille et place les nœuds d’ordre 2 directement. Il sait aussi traiter certaines plaques percées et des extrusions. Si une CAO importée exige un découpage en blocs qu’il ne sait pas faire, le parcours automatique signale cette limite. Pour lancer un premier calcul depuis le dossier installé :
 
@@ -72,6 +72,8 @@ mesures sur des enregistrements synthétiques ne signifient pas qu'un million
 de maillages a été calculé.
 
 Les [sources du pilote automatique rc10, ses 32 cas et son modèle entraîné](verification/direct_quad_hex/corpus/README.md) permettent de reproduire l’apprentissage et de partager le modèle.
+
+Le [pilote étendu rc11](verification/rc11/apprentissage/README.md) fournit les réglages, les résultats et les poids entraînés sur un jeu de 150 configurations réparties par famille. Le bilan compare le classement du modèle au choix fixe avant de décider de son activation.
 
 ## Corpus et responsabilités des programmes
 

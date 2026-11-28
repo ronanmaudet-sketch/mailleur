@@ -607,7 +607,7 @@ fn status_report(root: &Path, manifest: &Value, plan: &Plan, operation: &str) ->
 }
 
 fn require_quad_hex(plan: &Plan) -> R<()> {
-    if plan.profile != generator::QUAD_HEX {
+    if ![generator::QUAD_HEX, generator::EXTENDED].contains(&plan.profile.as_str()) {
         return Err("Ce profil historique est consultable. Pour générer ou entraîner, créer un corpus direct_quad_hex dans un nouveau dossier.".into());
     }
     Ok(())
@@ -736,6 +736,10 @@ fn failure_kind(error: &str, expected_invalid: bool) -> &'static str {
         || e.contains("mémoire")
     {
         "budget_exceeded"
+    } else if e.contains("o-grid actuel accepte exactement un trou")
+        || e.contains("demande un polygone convexe à quatre sommets")
+    {
+        "unsupported_direct_topology"
     } else if expected_invalid
         || e.contains("crois")
         || e.contains("intersect")

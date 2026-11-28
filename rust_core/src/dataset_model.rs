@@ -3,7 +3,7 @@
 //! Only training families enter gradient updates. Validation families select
 //! weights and gate candidate ranking. The test partition is read for the final
 //! report only, after weight selection and the deployment decision are fixed.
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -232,6 +232,8 @@ struct Action {
     target: f64,
     accepted: bool,
     success: bool,
+    #[serde(default)]
+    seconds: Option<f64>,
 }
 
 /// Numeric passes need only actions and partition. Serde skips the CAD graph,
@@ -323,6 +325,7 @@ fn actions(record: &Value, dimension: Option<usize>) -> R<Vec<Action>> {
             target,
             accepted,
             success,
+            seconds: row["seconds"].as_f64(),
         });
     }
     Ok(result)
@@ -614,6 +617,36 @@ impl Network {
     }
 }
 
+/// Replay only the observations a policy would need, stopping at acceptance.
+#[derive(Default, Clone)]
+struct Attempts {
+    attempts: usize,
+    retries: usize,
+    accepted: usize,
+    measured: usize,
+    seconds: f64,
+}
+impl Attempts {
+    fn record(&mut self, first: &Action, second: Option<&Action>) {
+        for (i, row) in std::iter::once(first).chain(second).enumerate() {
+            self.attempts += 1;
+            self.retries += i;
+            if let Some(seconds) = row.seconds.filter(|s| s.is_finite() && *s >= 0.) {
+                self.measured += 1;
+                self.seconds += seconds;
+            }
+            if row.accepted {
+                self.accepted += 1;
+                break;
+            }
+        }
+    }
+    fn value(&self) -> Value {
+        json!({"attempts":self.attempts,"retries":self.retries,"accepted_cases":self.accepted,
+            "observed_action_seconds_sum":if self.measured == self.attempts && self.measured > 0 {Some(self.seconds)} else {None}})
+    }
+}
+
 #[derive(Default, Clone)]
 struct Metrics {
     cases: usize,
@@ -625,6 +658,8 @@ struct Metrics {
     accepted: usize,
     baseline_accepted: usize,
     missing_baseline: usize,
+    model_budget: Attempts,
+    baseline_budget: Attempts,
 }
 impl Metrics {
     fn value(&self) -> Value {
@@ -635,8 +670,12 @@ impl Metrics {
         "oracle_reward":if self.cases>0{Some(self.oracle/n)}else{None},"selected_accepted_rate":if self.cases>0{Some(self.accepted as f64/n)}else{None},
         "baseline_accepted_rate":if self.cases>0{Some(self.baseline_accepted as f64/n)}else{None},"missing_baseline_cases":self.missing_baseline})
     }
+    fn paired_budget(&self) -> Value {
+        json!({"cases":self.cases,"maximum_attempts_per_case":2,
+            "model":self.model_budget.value(),"baseline":self.baseline_budget.value()})
+    }
 }
-fn evaluate(snapshot: &Snapshot, network: &Network, partition: &str, baseline: &str) -> R<Metrics> {
+fn evaluate(snapshot: &Snapshot, network: &Network, partition: &str, baseline_order: &[String]) -> R<Metrics> {
     let mut result = Metrics::default();
     let mut workspace = InferenceWorkspace::new(network);
     snapshot.visit_typed::<TrainingCase>(|_, record| {
@@ -648,7 +687,7 @@ fn evaluate(snapshot: &Snapshot, network: &Network, partition: &str, baseline: &
             &mut result,
             &record.actions,
             network,
-            baseline,
+            baseline_order,
             &mut workspace,
         );
         Ok(true)
@@ -659,26 +698,40 @@ fn evaluate_actions(
     result: &mut Metrics,
     rows: &[Action],
     network: &Network,
-    baseline: &str,
+    baseline_order: &[String],
     workspace: &mut InferenceWorkspace,
 ) {
     let mut best = 0;
     let mut predicted = f64::NEG_INFINITY;
+    let mut runner_up = None;
+    let mut second_score = f64::NEG_INFINITY;
     for (i, row) in rows.iter().enumerate() {
         let score = network.forward(&row.features, workspace);
         result.error += (score - row.target).powi(2);
         if score > predicted {
+            if i > 0 {
+                runner_up = Some(best);
+                second_score = predicted;
+            }
             best = i;
             predicted = score;
+        } else if score > second_score {
+            runner_up = Some(i);
+            second_score = score;
         }
     }
     let base = rows
         .iter()
-        .position(|r| r.strategy == baseline)
+        .position(|r| r.strategy == baseline_order[0])
         .unwrap_or_else(|| {
             result.missing_baseline += 1;
             0
         });
+    let backup = baseline_order.iter().skip(1).find_map(|id| {
+        rows.iter().enumerate().find(|(i, row)| *i != base && row.strategy == *id).map(|(i, _)| i)
+    }).or_else(|| (0..rows.len()).find(|i| *i != base));
+    result.model_budget.record(&rows[best], runner_up.map(|i| &rows[i]));
+    result.baseline_budget.record(&rows[base], backup.map(|i| &rows[i]));
     result.reward += rows[best].target;
     result.accepted += usize::from(rows[best].accepted);
     result.baseline += rows[base].target;
@@ -702,12 +755,49 @@ fn load_json(path: &Path) -> R<Value> {
     }
     serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
+/// The checkpoint must carry the provenance of its *starting* weights:
+/// current.json may contain a later partial result or have been replaced.
+#[derive(Serialize, Deserialize)]
+struct TrainingOrigin {
+    family_splits: BTreeMap<String, String>,
+    family_history_complete: bool,
+    initial_weights_trained: bool,
+    warm_started: bool,
+}
+
+impl TrainingOrigin {
+    fn include(&mut self, families: &BTreeMap<String, String>) -> R<()> {
+        for (family, partition) in families {
+            if family.is_empty()
+                || family.len() > 200
+                || !matches!(partition.as_str(), "train" | "validation" | "test")
+            {
+                return Err("Historique de partitions familiales invalide".into());
+            }
+            if self
+                .family_splits
+                .insert(family.clone(), partition.clone())
+                .is_some_and(|old| old != *partition)
+            {
+                return Err(format!(
+                    "La famille {family} change de partition ; reprise refusée"
+                ));
+            }
+        }
+        if self.family_splits.len() > MAX_FAMILIES {
+            return Err("Trop de familles dans l’historique cumulé du modèle".into());
+        }
+        Ok(())
+    }
+}
+
 fn checkpoint(
     path: &Path,
     profile: &str,
     current: &Network,
     best: &Network,
     initial: &Network,
+    origin: &TrainingOrigin,
     epoch: usize,
     case: usize,
     action: usize,
@@ -716,7 +806,7 @@ fn checkpoint(
 ) -> R<()> {
     atomic_json(
         path,
-        &json!({"schema":CHECKPOINT,"profile":profile,"network":current.value(),"best_network":best.value(),"initial_network":initial.value(),"epoch":epoch,"case_offset":case,"action_offset":action,"batches_completed":batches,"complete":complete}),
+        &json!({"schema":CHECKPOINT,"profile":profile,"network":current.value(),"best_network":best.value(),"initial_network":initial.value(),"training_origin":origin,"epoch":epoch,"case_offset":case,"action_offset":action,"batches_completed":batches,"complete":complete}),
     )
 }
 
@@ -768,6 +858,7 @@ pub fn predict_with_schema(
         };
         if cases == 0
             || model["weights_trained"] != true
+            || model["family_history_complete"] == false
             || score("model_reward")? - score("baseline_reward")? <= 1e-5
             || score("selected_accepted_rate")? + 1e-12 < score("baseline_accepted_rate")?
             || evidence["missing_baseline_cases"].as_u64() != Some(0)
@@ -848,26 +939,43 @@ fn train_with_interrupt(
     })?;
     let preparation_seconds = started.elapsed().as_secs_f64();
     let count = |s: &str| scanned.counts.get(s).copied().unwrap_or_default();
-    let baseline = scanned
-        .strategies
-        .iter()
-        .max_by(|a, b| {
-            (a.1 .0 / a.1 .1 as f64)
-                .total_cmp(&(b.1 .0 / b.1 .1 as f64))
-                .then_with(|| b.0.cmp(a.0))
-        })
-        .map(|(name, _)| name.clone())
-        .ok_or("Aucune stratégie d'entraînement")?;
+    // Choose the complete fixed order from training rewards only. It supplies
+    // the reference's second choice on a first refusal at equal retry budget.
+    let mut strategies: Vec<_> = scanned.strategies.iter().collect();
+    strategies.sort_by(|a,b| (b.1.0 / b.1.1 as f64).total_cmp(&(a.1.0 / a.1.1 as f64))
+        .then_with(|| a.0.cmp(b.0)));
+    let baseline_order: Vec<_> = strategies.into_iter().map(|(name,_)| name.clone()).collect();
+    let baseline = baseline_order.first().ok_or("Aucune stratégie d'entraînement")?;
     let average = scanned.strategies.values().map(|x| x.0).sum::<f64>() / count("train").1 as f64;
     let profile=format!("{:x}",Sha256::digest(serde_json::to_vec(&json!({"element_policy":scanned.element_policy,"dataset":scanned.fingerprint,"feature_schema":scanned.feature_schema,"inputs":scanned.dimension,"width":width,"epochs":epochs,"batch_size":batch_size,"rate":rate,"seed":seed})).map_err(|e|e.to_string())?));
     let model_path = root.join("models/current.json");
     let checkpoint_path = root.join("models/training.checkpoint.json");
-    let previous = if warm && model_path.is_file() {
+    let paused = if resume && checkpoint_path.is_file() {
+        let saved = load_json(&checkpoint_path)?;
+        if saved["schema"] != CHECKPOINT {
+            return Err("Checkpoint d'entraînement incompatible".into());
+        }
+        if saved["complete"] != true && saved["profile"] != profile {
+            return Err("Le corpus ou les paramètres ont changé depuis l'interruption ; relancer avec resume=false".into());
+        }
+        (saved["complete"] != true).then_some(saved)
+    } else {
+        None
+    };
+    let self_contained = paused
+        .as_ref()
+        .is_some_and(|s| s.get("training_origin").is_some());
+    let previous = if warm && model_path.is_file() && !self_contained {
         Some(load_json(&model_path)?)
     } else {
         None
     };
-    let mut warm_started = false;
+    let mut origin = TrainingOrigin {
+        family_splits: BTreeMap::new(),
+        family_history_complete: true,
+        initial_weights_trained: false,
+        warm_started: false,
+    };
     let mut initial = if let Some(model) = &previous {
         if model["schema"] != SCHEMA
             || model["element_policy"] != scanned.element_policy
@@ -877,22 +985,16 @@ fn train_with_interrupt(
         {
             return Err("Modèle précédent incompatible ; choisir warm_start=false pour un entraînement neuf explicite".into());
         }
-        let old = model["family_splits"]
-            .as_object()
-            .ok_or("Provenance des partitions absente du modèle")?;
-        for (family, partition) in old {
-            if scanned
-                .families
-                .get(family)
-                .is_some_and(|p| partition.as_str() != Some(p))
-            {
-                return Err(
-                    "Une famille précédemment entraînée change de partition ; reprise refusée"
-                        .into(),
-                );
-            }
-        }
-        warm_started = true;
+        let old: BTreeMap<String, String> = serde_json::from_value(model["family_splits"].clone())
+            .map_err(|_| "Provenance des partitions absente ou invalide dans le modèle")?;
+        origin.include(&old)?;
+        // Older writers only saved the most recent corpus and could label
+        // unmodified starting weights as trained. Retain their known splits.
+        origin.family_history_complete =
+            model["family_history_complete"].as_bool().unwrap_or(false);
+        origin.initial_weights_trained =
+            model["family_history_complete"].is_boolean() && model["weights_trained"] == true;
+        origin.warm_started = true;
         Network::load(&model["network"], scanned.dimension, width)?
     } else {
         Network::new(scanned.dimension, width, seed, average)
@@ -904,25 +1006,29 @@ fn train_with_interrupt(
     let mut action_offset = 0;
     let mut batches = 0;
     let mut resumed = false;
-    if resume && checkpoint_path.is_file() {
-        let saved = load_json(&checkpoint_path)?;
-        if saved["schema"] != CHECKPOINT {
-            return Err("Checkpoint d'entraînement incompatible".into());
+    if let Some(saved) = &paused {
+        if let Some(saved_origin) = saved.get("training_origin") {
+            origin = serde_json::from_value(saved_origin.clone())
+                .map_err(|_| "Provenance du checkpoint invalide")?;
+            // Reject invalid stored entries, including absent families.
+            let known = std::mem::take(&mut origin.family_splits);
+            origin.include(&known)?;
+        } else {
+            // A legacy checkpoint has valid numerical state, but no record of
+            // the starting weights' ancestry. Later validation cannot restore it.
+            origin.family_history_complete = false;
+            origin.initial_weights_trained = false;
         }
-        if saved["complete"] != true {
-            if saved["profile"] != profile {
-                return Err("Le corpus ou les paramètres ont changé depuis l'interruption ; relancer avec resume=false".into());
-            }
-            current = Network::load(&saved["network"], scanned.dimension, width)?;
-            best = Network::load(&saved["best_network"], scanned.dimension, width)?;
-            initial = Network::load(&saved["initial_network"], scanned.dimension, width)?;
-            epoch = integer(&saved, "epoch", 0, 0, epochs as u64)? as usize;
-            case_offset = integer(&saved, "case_offset", 0, 0, max_records as u64)? as usize;
-            action_offset = integer(&saved, "action_offset", 0, 0, MAX_ACTIONS as u64)? as usize;
-            batches = integer(&saved, "batches_completed", 0, 0, u32::MAX as u64)? as usize;
-            resumed = true;
-        }
+        current = Network::load(&saved["network"], scanned.dimension, width)?;
+        best = Network::load(&saved["best_network"], scanned.dimension, width)?;
+        initial = Network::load(&saved["initial_network"], scanned.dimension, width)?;
+        epoch = integer(saved, "epoch", 0, 0, epochs as u64)? as usize;
+        case_offset = integer(saved, "case_offset", 0, 0, max_records as u64)? as usize;
+        action_offset = integer(saved, "action_offset", 0, 0, MAX_ACTIONS as u64)? as usize;
+        batches = integer(saved, "batches_completed", 0, 0, u32::MAX as u64)? as usize;
+        resumed = true;
     }
+    origin.include(&scanned.families)?;
     progress(
         &output,
         "initial_validation",
@@ -930,14 +1036,14 @@ fn train_with_interrupt(
         json!({"preparation_seconds":preparation_seconds}),
     )?;
     let validation_started = Instant::now();
-    let baseline_metrics = evaluate(&snapshot, &initial, "validation", &baseline)?;
+    let baseline_metrics = evaluate(&snapshot, &initial, "validation", &baseline_order)?;
     let mut best_validation = if best == initial {
         baseline_metrics.clone()
     } else {
-        evaluate(&snapshot, &best, "validation", &baseline)?
+        evaluate(&snapshot, &best, "validation", &baseline_order)?
     };
     let mut best_training = if best_validation.cases == 0 {
-        evaluate(&snapshot, &best, "train", &baseline)?
+        evaluate(&snapshot, &best, "train", &baseline_order)?
     } else {
         Metrics::default()
     };
@@ -956,6 +1062,7 @@ fn train_with_interrupt(
         &current,
         &best,
         &initial,
+        &origin,
         epoch,
         case_offset,
         action_offset,
@@ -992,7 +1099,7 @@ fn train_with_interrupt(
                 if pending.len()==batch_size{
                     current.batch(&pending,rate/(1.+epoch as f64*0.1), &mut batch_workspace);max_batch_observed=max_batch_observed.max(pending.len());pending.clear();batches+=1;
                     if batches%checkpoint_batches==0 {
-                        checkpoint(&checkpoint_path,&profile,&current,&best,&initial,epoch,cursor.0,cursor.1,batches,false)?;
+                        checkpoint(&checkpoint_path,&profile,&current,&best,&initial,&origin,epoch,cursor.0,cursor.1,batches,false)?;
                         progress(&output,"training",&started,json!({"epoch":epoch,"epochs_requested":epochs,"batches_completed":batches,"case_offset":cursor.0}))?;
                     }
                     if started.elapsed().as_secs_f64()>=max_seconds||batches-call_start_batches>=max_batches{interrupted=true;return Ok(false);}
@@ -1024,6 +1131,7 @@ fn train_with_interrupt(
                 &current,
                 &best,
                 &initial,
+                &origin,
                 epoch,
                 case_offset,
                 action_offset,
@@ -1039,14 +1147,14 @@ fn train_with_interrupt(
             &started,
             json!({"epoch":epoch,"batches_completed":batches}),
         )?;
-        let validation = evaluate(&snapshot, &current, "validation", &baseline)?;
+        let validation = evaluate(&snapshot, &current, "validation", &baseline_order)?;
         if validation.cases > 0 {
             if better(&validation, &best_validation) {
                 best = current.clone();
                 best_validation = validation;
             }
         } else {
-            let training = evaluate(&snapshot, &current, "train", &baseline)?;
+            let training = evaluate(&snapshot, &current, "train", &baseline_order)?;
             if training.error
                 < training.examples as f64
                     * (best_training.error / best_training.examples.max(1) as f64)
@@ -1066,6 +1174,7 @@ fn train_with_interrupt(
             &current,
             &best,
             &initial,
+            &origin,
             epoch,
             0,
             0,
@@ -1094,7 +1203,7 @@ fn train_with_interrupt(
                 "validation" => &mut validation,
                 _ => return Ok(()),
             };
-            evaluate_actions(result, rows, &best, &baseline, &mut final_workspace);
+            evaluate_actions(result, rows, &best, &baseline_order, &mut final_workspace);
             Ok(())
         },
     )?;
@@ -1109,12 +1218,10 @@ fn train_with_interrupt(
     } else {
         None
     };
-    let weights_trained = epoch > 0
-        || previous
-            .as_ref()
-            .is_some_and(|m| m["weights_trained"] == true);
+    let weights_trained = origin.initial_weights_trained || (epoch > 0 && best != initial);
     let enabled = scanned.element_policy == QUAD_HEX
         && weights_trained
+        && origin.family_history_complete
         && validation.cases >= 2
         && improvement.is_some_and(|v| v > 1e-5)
         && validation.accepted >= validation.baseline_accepted
@@ -1126,7 +1233,7 @@ fn train_with_interrupt(
         &started,
         json!({"epochs_completed":epoch,"deploy_enabled":enabled,"test_used_for_weight_selection":false}),
     )?;
-    let test = evaluate(&snapshot, &best, "test", &baseline)?;
+    let test = evaluate(&snapshot, &best, "test", &baseline_order)?;
     let mut version = previous
         .as_ref()
         .and_then(|m| m["model_version"].as_u64())
@@ -1140,8 +1247,8 @@ fn train_with_interrupt(
     }
     let model = json!({"schema":SCHEMA,"element_policy":scanned.element_policy,"feature_schema":scanned.feature_schema,"input_count":scanned.dimension,"hidden_count":width,
         "parameter_count":scanned.dimension*width+width+width+1,"network":best.value(),"model_version":version,
-        "dataset_fingerprint":scanned.fingerprint,"family_splits":scanned.families,"baseline_strategy":baseline,
-        "deploy_enabled":enabled,"weights_trained":weights_trained,"deployment_reason":if enabled{"validation_selection_reward_improved"}else{"no_validated_selection_gain"},
+        "dataset_fingerprint":scanned.fingerprint,"family_splits":origin.family_splits,"family_history_complete":origin.family_history_complete,"baseline_strategy":baseline,
+        "deploy_enabled":enabled,"weights_trained":weights_trained,"deployment_reason":if enabled{"validation_selection_reward_improved"}else if !origin.family_history_complete{"incomplete_legacy_family_history"}else if !weights_trained{"selected_weights_not_trained"}else{"no_validated_selection_gain"},
         "validation":validation.value(),"role":"candidate_order_only_never_mesh_acceptance","optimizer":"Rust mini-batch SGD with MSE; no validation/test gradients","seed":seed});
     atomic_json(
         &root.join(format!("models/model-{version:06}.json")),
@@ -1153,9 +1260,12 @@ fn train_with_interrupt(
         "feature_schema":scanned.feature_schema,"family_splits":scanned.families,"training_cases":count("train").0,"training_examples":count("train").1,
         "validation_cases":count("validation").0,"validation_examples":count("validation").1,"test_cases":count("test").0,"test_examples":count("test").1,
         "epochs_requested":epochs,"epochs_completed":epoch,"batches_completed":batches,"batches_this_call":batches-call_start_batches,
-        "batch_size":batch_size,"max_batch_observed":max_batch_observed,"warm_started":warm_started,"resumed":resumed,"stopped_by_budget":stop});
+        "batch_size":batch_size,"max_batch_observed":max_batch_observed,"warm_started":origin.warm_started,"resumed":resumed,"stopped_by_budget":stop});
     let details = json!({
-        "baseline_strategy":baseline,"initial_validation":baseline_metrics.value(),"training":train_metrics.value(),"validation":validation.value(),"test":test.value(),
+        "baseline_strategy":baseline,"baseline_order":baseline_order,
+        "cumulative_family_splits":origin.family_splits,"family_history_complete":origin.family_history_complete,"weights_trained":weights_trained,
+        "paired_policy_evaluation":{"validation":validation.paired_budget(),"test":test.paired_budget()},
+        "initial_validation":baseline_metrics.value(),"training":train_metrics.value(),"validation":validation.value(),"test":test.value(),
         "validation_selection_improvement":improvement,"deploy_enabled":enabled,"model_path":model_path,"model_version":version,"checkpoint_path":checkpoint_path,
         "ignored_incomplete_trailing_lines":scanned.partial_lines,"seconds":started.elapsed().as_secs_f64(),"test_used_for_gradients":false,"test_used_for_weight_selection":false,
         "notes":["Un seul cas JSONL et un mini-lot de caractéristiques sont chargés à la fois ; les maillages ne sont pas chargés en mémoire pour entraîner le réseau",
@@ -1244,6 +1354,31 @@ mod tests {
         }
     }
     #[test]
+    fn paired_policy_replays_one_retry_after_refusal_with_stable_ties() {
+        let network = Network {input:vec![vec![1.]], hidden:vec![0.], output:vec![1.], bias:0.};
+        let rows = [("a", 0., true, 0.7), ("b", 1., false, 0.), ("c", 1., true, 0.9)]
+            .iter().map(|(id, feature, accepted, target)| Action {
+                strategy: id.to_string(), features: vec![*feature], target:*target,
+                accepted:*accepted, success:true, seconds:Some(0.125),
+            }).collect::<Vec<_>>();
+        let mut metrics = Metrics::default();
+        let fixed = vec!["a".to_owned(), "c".to_owned(), "b".to_owned()];
+        evaluate_actions(&mut metrics, &rows, &network, &fixed, &mut InferenceWorkspace::new(&network));
+        assert_eq!(metrics.accepted, 0);
+        assert_eq!(metrics.reward, 0.);
+        assert_eq!(metrics.model_budget.retries, 1);
+        assert_eq!(metrics.model_budget.accepted, 1);
+        assert_eq!(metrics.model_budget.seconds, 0.25);
+        assert_eq!(metrics.baseline_budget.retries, 0);
+        assert_eq!(metrics.baseline_budget.seconds, 0.125);
+        // A single available action cannot be retried against itself.
+        let mut only = Metrics::default();
+        evaluate_actions(&mut only, &rows[1..2], &network, &fixed, &mut InferenceWorkspace::new(&network));
+        assert_eq!(only.model_budget.attempts, 1);
+        assert_eq!(only.baseline_budget.attempts, 1);
+        assert_eq!(only.model_budget.accepted, 0);
+    }
+    #[test]
     fn reused_workspace_preserves_rc4_predictions_and_gradients_exactly() {
         for (dimension, width) in [(2, 3), (128, 32)] {
             let mut optimized = Network::new(dimension, width, 42, 0.5);
@@ -1257,6 +1392,7 @@ mod tests {
                     target: ((i * 13) % 101) as f64 / 100.,
                     accepted: true,
                     success: true,
+                    seconds: None,
                 })
                 .collect();
             let mut scratch = BatchWorkspace::new(&optimized);
@@ -1428,6 +1564,105 @@ mod tests {
             let _ = fs::remove_dir_all(reference);
         }
     }
+    #[test]
+    fn warm_started_family_history_survives_absent_family_and_checkpoint_resume() {
+        let root = directory("warm-lineage");
+        fixture(&root, 0.5);
+        let shard = root.join("shards/cases-000000.jsonl");
+        let initial = fs::read_to_string(&shard).unwrap();
+        let model = root.join("models/current.json");
+        let mut req = request(&root, "lineage");
+        req["training"]["warm_start"] = json!(true);
+        train(&req).unwrap();
+        let second = initial.replace(r#""family":"train""#, r#""family":"B""#);
+        fs::write(&shard, &second).unwrap();
+        let paused = train_with_interrupt(&req, |epoch, case, _| epoch == 0 && case >= 3).unwrap();
+        assert_eq!(paused["phase"], "paused");
+        // The checkpoint must stand on its own if current.json is unavailable.
+        fs::remove_file(&model).unwrap();
+        let resumed = train(&req).unwrap();
+        assert_eq!(resumed["resumed"], true);
+        let cumulative = load_json(&model).unwrap();
+        assert_eq!(cumulative["family_splits"]["train"], "train");
+        assert_eq!(cumulative["family_splits"]["B"], "train");
+        assert_eq!(cumulative["family_history_complete"], true);
+        assert!(resumed["family_splits"].get("train").is_none());
+        fs::write(
+            &shard,
+            second.replace(r#""family":"test""#, r#""family":"train""#),
+        )
+        .unwrap();
+        assert!(train(&req).unwrap_err().contains("change de partition"));
+        assert_eq!(load_json(&model).unwrap(), cumulative);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unchanged_selected_weights_stay_untrained_after_epochs_and_resume() {
+        let root = directory("retained-weights");
+        let mut file = File::create(root.join("shards/cases-000000.jsonl")).unwrap();
+        // SGD raises the prediction on all identical inputs; every update
+        // worsens validation, so the selector must retain its random start.
+        for (i, split) in ["train", "train", "validation", "validation", "test"]
+            .iter()
+            .enumerate()
+        {
+            writeln!(file,"{}",json!({"element_policy":"synthetic_benchmark","index":i,
+                "case_id":format!("c{i}"),"family":split,"geometry_id":format!("g{i}"),"split":split,
+                "actions":[{"strategy_id":"a","features":[0.,0.],"target":if *split=="train"{1.0}else{0.0},
+                            "success":true,"accepted":true}]})).unwrap();
+        }
+        drop(file);
+        let req = request(&root, "unchanged");
+        let paused = train_with_interrupt(&req, |epoch, _, _| epoch == 1).unwrap();
+        assert_eq!(paused["epochs_completed"], 1);
+        assert_eq!(paused["weights_trained"], false);
+        let saved = load_json(&root.join("models/training.checkpoint.json")).unwrap();
+        assert_ne!(saved["network"], saved["initial_network"]);
+        assert_eq!(saved["best_network"], saved["initial_network"]);
+        let complete = train(&req).unwrap();
+        assert_eq!(complete["resumed"], true);
+        assert_eq!(complete["epochs_completed"], req["training"]["epochs"]);
+        assert_eq!(complete["weights_trained"], false);
+        assert_eq!(
+            load_json(&root.join("models/current.json")).unwrap()["weights_trained"],
+            false
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn legacy_models_and_checkpoints_retain_known_splits_and_report_missing_ancestry() {
+        let root = directory("legacy-lineage");
+        fixture(&root, 0.5);
+        let mut req = request(&root, "legacy");
+        train(&req).unwrap();
+        let path = root.join("models/current.json");
+        let mut legacy = load_json(&path).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("family_history_complete");
+        legacy["weights_trained"] = json!(true);
+        legacy["family_splits"]["ancienne"] = json!("train");
+        atomic_json(&path, &legacy).unwrap();
+        req["training"]["warm_start"] = json!(true);
+        let paused = train_with_interrupt(&req, |_, _, _| true).unwrap();
+        assert_eq!(paused["cumulative_family_splits"]["ancienne"], "train");
+        assert_eq!(paused["family_history_complete"], false);
+        assert_eq!(paused["weights_trained"], false);
+        let path = root.join("models/training.checkpoint.json");
+        let mut legacy = load_json(&path).unwrap();
+        legacy.as_object_mut().unwrap().remove("training_origin");
+        atomic_json(&path, &legacy).unwrap();
+        let resumed = train(&req).unwrap();
+        assert_eq!(resumed["resumed"], true);
+        assert_eq!(resumed["family_history_complete"], false);
+        assert_eq!(resumed["cumulative_family_splits"]["ancienne"], "train");
+        assert_eq!(resumed["deploy_enabled"], false);
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn family_leakage_and_duplicate_indices_are_rejected() {
         let root = directory("leak");

@@ -58,6 +58,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("resultats"),
                         help="dossier neuf ou vide ; défaut : resultats")
+    parser.add_argument("--step", action="store_true",
+                        help="passer par une éprouvette STEP de 2 × 1 × 1 mm, générée dans le dossier de sortie")
     args = parser.parse_args()
     target = args.output.expanduser().resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
@@ -66,10 +68,25 @@ def main():
     from atelier.native import NativeSession, core_path
     project = json.loads((HERE / "project.json").read_text(encoding="utf-8"))
     target.mkdir(parents=True, exist_ok=True)
+    step = None
+    if args.step:
+        import gmsh
+        step = target / "eprouvette.step"
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.model.add("eprouvette_mm")
+            gmsh.model.occ.addBox(0, 0, 0, 2, 1, 1)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(step))
+        finally:
+            gmsh.finalize()
+        project["geometry"] = {"kind": "import"}
+        project["mesh"]["element_shape"] = "automatic"
     with tempfile.TemporaryDirectory(prefix="mailleur-cast3m-") as scratch:
         session = NativeSession(Path(scratch), timeout=60)
         started = time.perf_counter()
-        native = session.generate(project)
+        native = session.generate(project, source=step)
         generation_seconds = time.perf_counter() - started
         if native["report"]["quality"]["accepted"] is not True:
             raise RuntimeError("Le maillage n'a pas été accepté")
@@ -85,7 +102,11 @@ def main():
     mechanics = (HERE / "mecanique.dgibi").read_text(encoding="ascii")
     (target / "traction.dgibi").write_text("OPTI 'DIME' 3 'ECHO' 0;\n" + bridge + "\n" + mechanics,
                                           encoding="ascii")
-    shutil.copyfile(HERE / "project.json", target / "project.json")
+    if step is None:
+        shutil.copyfile(HERE / "project.json", target / "project.json")
+    else:
+        (target / "project.json").write_text(json.dumps(project, ensure_ascii=False, indent=2) + "\n",
+                                             encoding="utf-8")
     names = ["project.json", "import_cast3m.dgibi", "import_cast3m.unv",
              "import_cast3m.dgibi.units.json", "traction.dgibi"]
     report = {"schema": "mailleur.cast3m.example.mesh.v1",
@@ -101,6 +122,8 @@ def main():
               "timing_seconds": {"generation": generation_seconds, "export": export_seconds},
               "files_sha256": {name: sha256(target / name) for name in names},
               "cast3m_executed": False}
+    if step is not None:
+        report["source_step"] = {"file": step.name, "sha256": sha256(step)}
     (target / "maillage.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                                           encoding="utf-8")
     print(json.dumps({"output": target.name, "nodes": expected["nodes"],

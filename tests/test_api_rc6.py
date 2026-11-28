@@ -36,7 +36,7 @@ def feedback(iteration, *, converged=False):
 class FixtureSession:
     """No numerical work: deterministic file/transport fixture."""
 
-    def __init__(self, workspace, timeout=300):
+    def __init__(self, workspace, timeout=300, *, load_preview=True):
         self.workspace, self.timeout = Path(workspace), timeout
         self.calls, self.protocol = [], []
         self.cancelled = False

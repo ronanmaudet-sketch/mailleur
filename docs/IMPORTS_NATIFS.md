@@ -22,11 +22,21 @@ Une référence manquante ou un avertissement à l’ouverture doit être examin
 Le script retourne un rapport JSON avec le résultat, la configuration et les codes
 du logiciel. Le code de sortie zéro indique la création du STEP.
 
-Sur le Mac, le parcours commence avec un STEP déjà exporté. L’import permet
-l’inspection géométrique. La construction automatique de blocs structurés
-directs à partir d’un STEP quelconque reste à développer. Pour essayer la
-génération directe sur une pièce paramétrée compatible, utiliser
-[l’exemple hexaédrique](../examples/direct_hex.json).
+## Générer des hexaèdres depuis un STEP
+
+Dans l’interface, choisir **Importer une pièce CAO**, charger le STEP ou le STP et sélectionner le mode **Volume** et la famille **Automatique**. Le même parcours existe en ligne de commande. Cette pièce de démonstration est un prisme pentagonal de 46,5 mm³ dont la section supérieure est décalée de 1 mm en X et de 0,5 mm en Y pour 3 mm de hauteur. [Pièce STEP](../examples/extrusion_pentagonale.step) · [Réglages](../examples/extrusion_pentagonale.json)
+
+```sh
+python -m atelier mesh examples/extrusion_pentagonale.json --source examples/extrusion_pentagonale.step -o output/step_pentagone --formats msh,vtu
+```
+
+Le parcours direct reconnaît un solide unique extrudé par translation, même oblique. Ses deux sections doivent être identiques, strictement convexes, d’un seul contour, avec 3 à 32 arêtes droites. Toutes les faces doivent être des plans reconnus par OpenCASCADE. Le noyau vérifie les boucles et leurs incidences, la correspondance des sommets par translation et le volume reconstruit face au volume CAO. La reconnaissance précède le changement d’unité afin de conserver les types analytiques des faces. Les unités et les transformations du projet s’appliquent ensuite au maillage.
+
+- Avec une section quadrilatérale, le noyau construit un seul bloc. Les trois divisions et progressions de grille sont réglables séparément.
+- Pour les autres sections, le noyau relie le centre de la section aux milieux des arêtes, puis extrude les quadrilatères obtenus. Chaque côté donne un bloc. Ces blocs partagent les mêmes identifiants de nœuds, y compris à l’ordre 2. Pour les réglages explicites, choisir `nx = ny` et `rx = ry` afin de raccorder les interfaces. Les divisions et la progression le long de l’extrusion restent indépendantes.
+- L’exemple comporte cinq blocs. Avec `[2, 2, 3]`, chaque bloc comporte douze HEX20, soit soixante éléments. Le rapport enregistre la direction d’extrusion, les deux faces terminales de la source, le nombre de côtés, le découpage et les indicateurs de qualité sous `generation.step_extrusion`, `generation.blocks` et `quality`.
+
+Les trous, congés, contours concaves, sections de taille variable, faces courbes et assemblages demandent un autre découpage. Un STEP dont les faces planes sont décrites comme des splines peut également être refusé. Le logiciel signale ces limites et la commande de génération échoue avant l’écriture du maillage. L’inspection géométrique du STEP reste disponible. Le maillage d’une plaque définie par ses dimensions et un trou circulaire utilise le parcours paramétrique du moteur.
 
 ## Vérification de la passerelle
 

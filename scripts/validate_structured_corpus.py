@@ -13,9 +13,10 @@ sys.path.insert(0, str(ROOT))
 
 
 def validate():
+    from atelier import __version__
     from atelier.native import NativeSession, core_path
     started = time.monotonic()
-    proof = ROOT / "verification/direct_quad_hex/corpus"
+    proof = ROOT / "output" / __version__ / "direct_quad_hex" / "corpus"
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
     workspace, corpus = proof / "sessions" / stamp, proof / "runs" / stamp
     session = NativeSession(workspace, timeout=180)

@@ -1,0 +1,1215 @@
+{
+  "version": "1.0.0rc11",
+  "family": "hex_tapered_extrusion",
+  "cases": 10,
+  "accepted_meshes_checked": 40,
+  "relative_tolerance": 5e-06,
+  "absolute_tolerance": 1e-10,
+  "observations_sha256": "9e7d8173f47a29ccc5fa0d5678e29c4779e4a8f0be61c17de4f376c8a0b89cd0",
+  "kernel_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50",
+  "cast3m_launcher_sha256": "a7cfe91534b771e6d6034fa82849ff6a9aa6e7a1e774008c5c3e40551c9a13b2",
+  "checked_utc": "2026-11-19T19:57:00.640362+00:00",
+  "units": "mm, N, MPa",
+  "results": [
+    {
+      "case": 11,
+      "geometry_id": "bc6645aa3b4871d8b69034b436abf43a6cc440b319d00098fdb06673d75f4b2d",
+      "strategy": "automatic_base",
+      "elements": 140,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.2148422987616,
+        "REACTION": -260.2148422987616
+      },
+      "actual": {
+        "DX": 1.3417e-18,
+        "DY": 6.77626e-19,
+        "DZ": 1.13841e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.215,
+        "REACTION": -260.215
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 11,
+      "geometry_id": "bc6645aa3b4871d8b69034b436abf43a6cc440b319d00098fdb06673d75f4b2d",
+      "strategy": "direct_structured_1",
+      "elements": 240,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.2148422987616,
+        "REACTION": -260.2148422987616
+      },
+      "actual": {
+        "DX": 2.38524e-18,
+        "DY": 1.28749e-18,
+        "DZ": 1.11131e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.215,
+        "REACTION": -260.215
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 11,
+      "geometry_id": "bc6645aa3b4871d8b69034b436abf43a6cc440b319d00098fdb06673d75f4b2d",
+      "strategy": "direct_structured_2",
+      "elements": 420,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.2148422987616,
+        "REACTION": -260.2148422987616
+      },
+      "actual": {
+        "DX": 3.06287e-18,
+        "DY": 1.19262e-18,
+        "DZ": 1.19262e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.215,
+        "REACTION": -260.215
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 11,
+      "geometry_id": "bc6645aa3b4871d8b69034b436abf43a6cc440b319d00098fdb06673d75f4b2d",
+      "strategy": "direct_structured_3",
+      "elements": 756,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.2148422987616,
+        "REACTION": -260.2148422987616
+      },
+      "actual": {
+        "DX": 3.32037e-18,
+        "DY": 1.45012e-18,
+        "DZ": 1.97867e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 260.215,
+        "REACTION": -260.215
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 26,
+      "geometry_id": "b6f02af5115bb935c90533642715cd9781d885b0e4fc52dd4b2234dbd9459d57",
+      "strategy": "automatic_base",
+      "elements": 140,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.0967985681114,
+        "REACTION": -272.0967985681114
+      },
+      "actual": {
+        "DX": 1.51788e-18,
+        "DY": 8.13152e-19,
+        "DZ": 1.16552e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.097,
+        "REACTION": -272.097
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 26,
+      "geometry_id": "b6f02af5115bb935c90533642715cd9781d885b0e4fc52dd4b2234dbd9459d57",
+      "strategy": "direct_structured_1",
+      "elements": 240,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.0967985681114,
+        "REACTION": -272.0967985681114
+      },
+      "actual": {
+        "DX": 4.13352e-18,
+        "DY": 7.04731e-19,
+        "DZ": 1.5992e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.097,
+        "REACTION": -272.097
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 26,
+      "geometry_id": "b6f02af5115bb935c90533642715cd9781d885b0e4fc52dd4b2234dbd9459d57",
+      "strategy": "direct_structured_2",
+      "elements": 420,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.0967985681114,
+        "REACTION": -272.0967985681114
+      },
+      "actual": {
+        "DX": 2.01933e-18,
+        "DY": 9.75782e-19,
+        "DZ": 1.97867e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.097,
+        "REACTION": -272.097
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 26,
+      "geometry_id": "b6f02af5115bb935c90533642715cd9781d885b0e4fc52dd4b2234dbd9459d57",
+      "strategy": "direct_structured_3",
+      "elements": 819,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.0967985681114,
+        "REACTION": -272.0967985681114
+      },
+      "actual": {
+        "DX": 1.8838e-18,
+        "DY": 5.35325e-19,
+        "DZ": 1.49078e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 272.097,
+        "REACTION": -272.097
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 41,
+      "geometry_id": "74a075612e90b7cf71c13123abf76383acdeb3bc15ded5d724f5c07d9329a1e4",
+      "strategy": "automatic_base",
+      "elements": 160,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.9787548374613,
+        "REACTION": -283.9787548374613
+      },
+      "actual": {
+        "DX": 1.74828e-18,
+        "DY": 1.00289e-18,
+        "DZ": 1.5992e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.979,
+        "REACTION": -283.979
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 41,
+      "geometry_id": "74a075612e90b7cf71c13123abf76383acdeb3bc15ded5d724f5c07d9329a1e4",
+      "strategy": "direct_structured_1",
+      "elements": 270,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.9787548374613,
+        "REACTION": -283.9787548374613
+      },
+      "actual": {
+        "DX": 2.1684e-18,
+        "DY": 7.86047e-19,
+        "DZ": 1.6263e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.979,
+        "REACTION": -283.979
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 41,
+      "geometry_id": "74a075612e90b7cf71c13123abf76383acdeb3bc15ded5d724f5c07d9329a1e4",
+      "strategy": "direct_structured_2",
+      "elements": 528,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.9787548374613,
+        "REACTION": -283.9787548374613
+      },
+      "actual": {
+        "DX": 5.14996e-18,
+        "DY": 1.01644e-18,
+        "DZ": 1.16552e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.979,
+        "REACTION": -283.979
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 41,
+      "geometry_id": "74a075612e90b7cf71c13123abf76383acdeb3bc15ded5d724f5c07d9329a1e4",
+      "strategy": "direct_structured_3",
+      "elements": 819,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.9787548374613,
+        "REACTION": -283.9787548374613
+      },
+      "actual": {
+        "DX": 4.10642e-18,
+        "DY": 1.46367e-18,
+        "DZ": 1.84314e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 283.979,
+        "REACTION": -283.979
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 56,
+      "geometry_id": "ba57601b0dc97ecf4ce66ec1149ac94fc62f3b2abe29328e4fd0868ebb86c158",
+      "strategy": "automatic_base",
+      "elements": 160,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.8607111068111,
+        "REACTION": -295.8607111068111
+      },
+      "actual": {
+        "DX": 2.66985e-18,
+        "DY": 6.50521e-19,
+        "DZ": 1.13841e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.861,
+        "REACTION": -295.861
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 56,
+      "geometry_id": "ba57601b0dc97ecf4ce66ec1149ac94fc62f3b2abe29328e4fd0868ebb86c158",
+      "strategy": "direct_structured_1",
+      "elements": 270,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.8607111068111,
+        "REACTION": -295.8607111068111
+      },
+      "actual": {
+        "DX": 3.40168e-18,
+        "DY": 5.42101e-19,
+        "DZ": 1.40946e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.861,
+        "REACTION": -295.861
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 56,
+      "geometry_id": "ba57601b0dc97ecf4ce66ec1149ac94fc62f3b2abe29328e4fd0868ebb86c158",
+      "strategy": "direct_structured_2",
+      "elements": 528,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.8607111068111,
+        "REACTION": -295.8607111068111
+      },
+      "actual": {
+        "DX": 1.65341e-18,
+        "DY": 1.06387e-18,
+        "DZ": 1.38236e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.861,
+        "REACTION": -295.861
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 56,
+      "geometry_id": "ba57601b0dc97ecf4ce66ec1149ac94fc62f3b2abe29328e4fd0868ebb86c158",
+      "strategy": "direct_structured_3",
+      "elements": 882,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.8607111068111,
+        "REACTION": -295.8607111068111
+      },
+      "actual": {
+        "DX": 6.66784e-18,
+        "DY": 7.99599e-19,
+        "DZ": 1.46367e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 295.861,
+        "REACTION": -295.861
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 71,
+      "geometry_id": "920164410c873afcaed8846fe5c9fc87991a4d67e561619a65fcfcec4c04b54f",
+      "strategy": "automatic_base",
+      "elements": 160,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.74266737616097,
+        "REACTION": -307.74266737616097
+      },
+      "actual": {
+        "DX": 1.45012e-18,
+        "DY": 4.67562e-19,
+        "DZ": 7.86047e-19,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.743,
+        "REACTION": -307.743
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 71,
+      "geometry_id": "920164410c873afcaed8846fe5c9fc87991a4d67e561619a65fcfcec4c04b54f",
+      "strategy": "direct_structured_1",
+      "elements": 270,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.74266737616097,
+        "REACTION": -307.74266737616097
+      },
+      "actual": {
+        "DX": 6.30193e-18,
+        "DY": 1.53144e-18,
+        "DZ": 2.1684e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.743,
+        "REACTION": -307.743
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 71,
+      "geometry_id": "920164410c873afcaed8846fe5c9fc87991a4d67e561619a65fcfcec4c04b54f",
+      "strategy": "direct_structured_2",
+      "elements": 528,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.74266737616097,
+        "REACTION": -307.74266737616097
+      },
+      "actual": {
+        "DX": 3.26616e-18,
+        "DY": 9.48677e-19,
+        "DZ": 2.27682e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.743,
+        "REACTION": -307.743
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 71,
+      "geometry_id": "920164410c873afcaed8846fe5c9fc87991a4d67e561619a65fcfcec4c04b54f",
+      "strategy": "direct_structured_3",
+      "elements": 882,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017184265010351967,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.74266737616097,
+        "REACTION": -307.74266737616097
+      },
+      "actual": {
+        "DX": 1.74828e-18,
+        "DY": 1.3417e-18,
+        "DZ": 1.57209e-18,
+        "UZ": 0.000171843,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 307.743,
+        "REACTION": -307.743
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 86,
+      "geometry_id": "9501ffce1d456d7502fe75b2438185ad5065de64088b39f9bacaf565e198fb2b",
+      "strategy": "automatic_base",
+      "elements": 315,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001506660276250461,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.4932701225242,
+        "REACTION": -263.4932701225242
+      },
+      "actual": {
+        "DX": 6.91179e-19,
+        "DY": 8.53809e-19,
+        "DZ": 1.32815e-18,
+        "UZ": 0.000150666,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.493,
+        "REACTION": -263.493
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 86,
+      "geometry_id": "9501ffce1d456d7502fe75b2438185ad5065de64088b39f9bacaf565e198fb2b",
+      "strategy": "direct_structured_1",
+      "elements": 528,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001506660276250461,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.4932701225242,
+        "REACTION": -263.4932701225242
+      },
+      "actual": {
+        "DX": 2.98156e-18,
+        "DY": 8.3348e-19,
+        "DZ": 1.65341e-18,
+        "UZ": 0.000150666,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.493,
+        "REACTION": -263.493
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 86,
+      "geometry_id": "9501ffce1d456d7502fe75b2438185ad5065de64088b39f9bacaf565e198fb2b",
+      "strategy": "direct_structured_2",
+      "elements": 819,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001506660276250461,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.4932701225242,
+        "REACTION": -263.4932701225242
+      },
+      "actual": {
+        "DX": 2.9409e-18,
+        "DY": 8.80914e-19,
+        "DZ": 1.32815e-18,
+        "UZ": 0.000150666,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.493,
+        "REACTION": -263.493
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 86,
+      "geometry_id": "9501ffce1d456d7502fe75b2438185ad5065de64088b39f9bacaf565e198fb2b",
+      "strategy": "direct_structured_3",
+      "elements": 1632,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001506660276250461,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.4932701225242,
+        "REACTION": -263.4932701225242
+      },
+      "actual": {
+        "DX": 6.80337e-18,
+        "DY": 7.7927e-19,
+        "DZ": 2.52077e-18,
+        "UZ": 0.000150666,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 263.493,
+        "REACTION": -263.493
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 101,
+      "geometry_id": "b2d53abe1e9d1f7d830da2f64a0c9bb1612ae0f019251e4e916564655194f4ea",
+      "strategy": "automatic_base",
+      "elements": 216,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00015852182675311582,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.3419943042268,
+        "REACTION": -427.3419943042268
+      },
+      "actual": {
+        "DX": 5.71917e-18,
+        "DY": 1.02999e-18,
+        "DZ": 2.38524e-18,
+        "UZ": 0.000158522,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.342,
+        "REACTION": -427.342
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 101,
+      "geometry_id": "b2d53abe1e9d1f7d830da2f64a0c9bb1612ae0f019251e4e916564655194f4ea",
+      "strategy": "direct_structured_1",
+      "elements": 280,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00015852182675311582,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.3419943042268,
+        "REACTION": -427.3419943042268
+      },
+      "actual": {
+        "DX": 7.37257e-18,
+        "DY": 1.39591e-18,
+        "DZ": 1.65341e-18,
+        "UZ": 0.000158522,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.342,
+        "REACTION": -427.342
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 101,
+      "geometry_id": "b2d53abe1e9d1f7d830da2f64a0c9bb1612ae0f019251e4e916564655194f4ea",
+      "strategy": "direct_structured_2",
+      "elements": 540,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00015852182675311582,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.3419943042268,
+        "REACTION": -427.3419943042268
+      },
+      "actual": {
+        "DX": 2.05998e-18,
+        "DY": 1.15196e-18,
+        "DZ": 2.35814e-18,
+        "UZ": 0.000158522,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.342,
+        "REACTION": -427.342
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 101,
+      "geometry_id": "b2d53abe1e9d1f7d830da2f64a0c9bb1612ae0f019251e4e916564655194f4ea",
+      "strategy": "direct_structured_3",
+      "elements": 990,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00015852182675311582,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.3419943042268,
+        "REACTION": -427.3419943042268
+      },
+      "actual": {
+        "DX": 7.12863e-18,
+        "DY": 1.24683e-18,
+        "DZ": 2.1413e-18,
+        "UZ": 0.000158522,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 427.342,
+        "REACTION": -427.342
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 116,
+      "geometry_id": "2a2616396dc56613c1b6edc37f9a2559291377e4d4ae8a4e0952c3a698a68139",
+      "strategy": "automatic_base",
+      "elements": 140,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017152090904605296,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472026197903,
+        "REACTION": -331.472026197903
+      },
+      "actual": {
+        "DX": 1.54499e-18,
+        "DY": 8.53809e-19,
+        "DZ": 1.24683e-18,
+        "UZ": 0.000171521,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472,
+        "REACTION": -331.472
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 116,
+      "geometry_id": "2a2616396dc56613c1b6edc37f9a2559291377e4d4ae8a4e0952c3a698a68139",
+      "strategy": "direct_structured_1",
+      "elements": 270,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017152090904605296,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472026197903,
+        "REACTION": -331.472026197903
+      },
+      "actual": {
+        "DX": 3.6829e-18,
+        "DY": 7.58942e-19,
+        "DZ": 1.30104e-18,
+        "UZ": 0.000171521,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472,
+        "REACTION": -331.472
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 116,
+      "geometry_id": "2a2616396dc56613c1b6edc37f9a2559291377e4d4ae8a4e0952c3a698a68139",
+      "strategy": "direct_structured_2",
+      "elements": 350,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017152090904605296,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472026197903,
+        "REACTION": -331.472026197903
+      },
+      "actual": {
+        "DX": 2.10064e-18,
+        "DY": 1.27394e-18,
+        "DZ": 1.46367e-18,
+        "UZ": 0.000171521,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472,
+        "REACTION": -331.472
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 116,
+      "geometry_id": "2a2616396dc56613c1b6edc37f9a2559291377e4d4ae8a4e0952c3a698a68139",
+      "strategy": "direct_structured_3",
+      "elements": 819,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00017152090904605296,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472026197903,
+        "REACTION": -331.472026197903
+      },
+      "actual": {
+        "DX": 1.02322e-17,
+        "DY": 1.19262e-18,
+        "DZ": 3.03577e-18,
+        "UZ": 0.000171521,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 331.472,
+        "REACTION": -331.472
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 131,
+      "geometry_id": "5404f05095aea4d2514f87cf0a0926c668d4896fa5662af9333f4b1d4a7597fc",
+      "strategy": "automatic_base",
+      "elements": 96,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00010460279220919963,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.0696092641766,
+        "REACTION": -578.0696092641766
+      },
+      "actual": {
+        "DX": 9.24282e-18,
+        "DY": 1.36881e-18,
+        "DZ": 1.68051e-18,
+        "UZ": 0.000104603,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.07,
+        "REACTION": -578.07
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 131,
+      "geometry_id": "5404f05095aea4d2514f87cf0a0926c668d4896fa5662af9333f4b1d4a7597fc",
+      "strategy": "direct_structured_1",
+      "elements": 108,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00010460279220919963,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.0696092641766,
+        "REACTION": -578.0696092641766
+      },
+      "actual": {
+        "DX": 4.8518e-18,
+        "DY": 1.8567e-18,
+        "DZ": 6.77626e-19,
+        "UZ": 0.000104603,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.07,
+        "REACTION": -578.07
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 131,
+      "geometry_id": "5404f05095aea4d2514f87cf0a0926c668d4896fa5662af9333f4b1d4a7597fc",
+      "strategy": "direct_structured_2",
+      "elements": 264,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00010460279220919963,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.0696092641766,
+        "REACTION": -578.0696092641766
+      },
+      "actual": {
+        "DX": 6.53232e-18,
+        "DY": 8.40257e-19,
+        "DZ": 1.93801e-18,
+        "UZ": 0.000104603,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.07,
+        "REACTION": -578.07
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 131,
+      "geometry_id": "5404f05095aea4d2514f87cf0a0926c668d4896fa5662af9333f4b1d4a7597fc",
+      "strategy": "direct_structured_3",
+      "elements": 390,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.00010460279220919963,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.0696092641766,
+        "REACTION": -578.0696092641766
+      },
+      "actual": {
+        "DX": 1.97596e-17,
+        "DY": 2.91379e-18,
+        "DZ": 5.81403e-18,
+        "UZ": 0.000104603,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 578.07,
+        "REACTION": -578.07
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 146,
+      "geometry_id": "5862250225a2a074739113dcd67175eda66de78d8357d4ddc2dde3f0336eb35f",
+      "strategy": "automatic_base",
+      "elements": 105,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001318000030909897,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.44222227377156,
+        "REACTION": -399.44222227377156
+      },
+      "actual": {
+        "DX": 7.04731e-19,
+        "DY": 5.14996e-19,
+        "DZ": 8.67362e-19,
+        "UZ": 0.0001318,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.442,
+        "REACTION": -399.442
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 146,
+      "geometry_id": "5862250225a2a074739113dcd67175eda66de78d8357d4ddc2dde3f0336eb35f",
+      "strategy": "direct_structured_1",
+      "elements": 144,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001318000030909897,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.44222227377156,
+        "REACTION": -399.44222227377156
+      },
+      "actual": {
+        "DX": 3.17129e-18,
+        "DY": 6.09864e-19,
+        "DZ": 1.13841e-18,
+        "UZ": 0.0001318,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.442,
+        "REACTION": -399.442
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 146,
+      "geometry_id": "5862250225a2a074739113dcd67175eda66de78d8357d4ddc2dde3f0336eb35f",
+      "strategy": "direct_structured_2",
+      "elements": 280,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001318000030909897,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.44222227377156,
+        "REACTION": -399.44222227377156
+      },
+      "actual": {
+        "DX": 4.45878e-18,
+        "DY": 1.17907e-18,
+        "DZ": 1.24683e-18,
+        "UZ": 0.0001318,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.442,
+        "REACTION": -399.442
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    },
+    {
+      "case": 146,
+      "geometry_id": "5862250225a2a074739113dcd67175eda66de78d8357d4ddc2dde3f0336eb35f",
+      "strategy": "direct_structured_3",
+      "elements": 468,
+      "expected": {
+        "DX": 0.0,
+        "DY": 0.0,
+        "DZ": 0.0,
+        "UZ": 0.0001318000030909897,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.44222227377156,
+        "REACTION": -399.44222227377156
+      },
+      "actual": {
+        "DX": 2.4259e-18,
+        "DY": 7.58942e-19,
+        "DZ": 9.48677e-19,
+        "UZ": 0.0001318,
+        "SMIN": 10.0,
+        "SMAX": 10.0,
+        "FORCE": 399.442,
+        "REACTION": -399.442
+      },
+      "passed": true,
+      "fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ]
+    }
+  ]
+}

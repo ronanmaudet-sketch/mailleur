@@ -16,9 +16,55 @@ struct Element<'a> {
     tag: usize,
     entity: i32,
     nodes: &'a [usize],
-    center: [f64; 3],
-    bounds: [f64; 6],
     quality: f64,
+}
+
+/// Native node tags are usually dense but may be sparse after an import or replay.
+pub(crate) enum NodeIndex {
+    Dense(Vec<usize>),
+    Sparse(HashMap<usize, usize>),
+}
+
+impl NodeIndex {
+    pub(crate) fn new(tags: &[usize]) -> R<Self> {
+        let max = tags.iter().copied().max().unwrap_or(0);
+        if max <= tags.len().saturating_mul(2) {
+            let mut index = vec![usize::MAX; max + 1];
+            for (position, &tag) in tags.iter().enumerate() {
+                if index[tag] != usize::MAX {
+                    return Err("Identifiants de nœuds dupliqués".into());
+                }
+                index[tag] = position;
+            }
+            Ok(Self::Dense(index))
+        } else {
+            let index: HashMap<_, _> = tags.iter().enumerate().map(|(i, &t)| (t, i)).collect();
+            if index.len() != tags.len() {
+                return Err("Identifiants de nœuds dupliqués".into());
+            }
+            Ok(Self::Sparse(index))
+        }
+    }
+
+    pub(crate) fn get(&self, tag: &usize) -> Option<usize> {
+        match self {
+            Self::Dense(index) => index.get(*tag).copied().filter(|i| *i != usize::MAX),
+            Self::Sparse(index) => index.get(tag).copied(),
+        }
+    }
+}
+
+fn element_center(nodes: &[usize], index: &NodeIndex, points: &[[f64; 3]]) -> R<[f64; 3]> {
+    let mut center = [0.; 3];
+    for tag in nodes {
+        let position = index
+            .get(tag)
+            .ok_or("Nœud absent pendant le contrôle qualité")?;
+        for (coordinate, sum) in points[position].iter().zip(&mut center) {
+            *sum += coordinate / nodes.len() as f64;
+        }
+    }
+    Ok(center)
 }
 
 fn number(v: &Value, key: &str, default: f64, low: f64, high: f64) -> R<f64> {
@@ -49,14 +95,14 @@ struct NodeIncidence {
 }
 
 impl NodeIncidence {
-    fn new(elements: &[Element<'_>], node_index: &HashMap<usize, usize>, count: usize) -> R<Self> {
+    fn new(elements: &[Element<'_>], node_index: &NodeIndex, count: usize) -> R<Self> {
         if u32::try_from(elements.len()).is_err() {
             return Err("Trop d'éléments pour l'index compact d'adjacence".into());
         }
         let mut offsets = vec![0usize; count + 1];
         for element in elements {
             for tag in element.nodes {
-                let index = *node_index
+                let index = node_index
                     .get(tag)
                     .ok_or("Nœud absent de l'index d'adjacence")?;
                 if index >= count {
@@ -72,7 +118,9 @@ impl NodeIncidence {
         let mut cursor = offsets[..count].to_vec();
         for (index, element) in elements.iter().enumerate() {
             for tag in element.nodes {
-                let node = node_index[tag];
+                let node = node_index
+                    .get(tag)
+                    .ok_or("Nœud absent de l'index d'adjacence")?;
                 slots[cursor[node]] = index as u32;
                 cursor[node] += 1;
             }
@@ -86,13 +134,13 @@ impl NodeIncidence {
     fn matching(
         &self,
         support: &HashSet<usize>,
-        node_index: &HashMap<usize, usize>,
+        node_index: &NodeIndex,
         marks: &mut [u32],
         stamp: u32,
     ) -> Vec<usize> {
         let mut selected = Vec::new();
         for tag in support {
-            if let Some(&node) = node_index.get(tag) {
+            if let Some(node) = node_index.get(tag) {
                 for &element in &self.elements[self.offsets[node]..self.offsets[node + 1]] {
                     let element = element as usize;
                     if marks[element] != stamp {
@@ -156,7 +204,7 @@ pub fn assess(
     project: &Value,
     dimension: i32,
     factor: f64,
-    node_index: &HashMap<usize, usize>,
+    node_index: &NodeIndex,
     points: &[[f64; 3]],
     tags: &[usize],
     qualities: &[f64],
@@ -166,7 +214,6 @@ pub fn assess(
     if tags.is_empty()
         || tags.len() != qualities.len()
         || tags.len() != jacobians.len()
-        || node_index.len() != points.len()
         || qualities
             .iter()
             .chain(jacobians)
@@ -211,6 +258,18 @@ pub fn assess(
     }
     let mut elements = Vec::with_capacity(tags.len());
     drop(unique);
+    // A bounding box is needed only for zones with a nonzero buffer. The
+    // connectivity of every cell is checked even when no such zone exists.
+    let buffered = project["critical_zones"].as_array().is_some_and(|zones| {
+        zones
+            .iter()
+            .any(|zone| zone["buffer"].as_f64().is_some_and(|b| b > 0.))
+    });
+    let mut bounds = if buffered {
+        Vec::with_capacity(tags.len())
+    } else {
+        Vec::new()
+    };
     let mut cursor = 0;
     for (entity, block) in blocks {
         if block.num_nodes == 0 || block.nodes.len() != block.tags.len() * block.num_nodes {
@@ -226,34 +285,32 @@ pub fn assess(
             }
             let quality = qualities[cursor];
             cursor += 1;
-            let mut bounds = [
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ];
-            let mut center = [0.; 3];
-            for node in nodes {
-                let point_index = *node_index
-                    .get(node)
-                    .ok_or("Nœud absent pendant le contrôle qualité")?;
-                let p = points
-                    .get(point_index)
-                    .ok_or("Indice de nœud hors plage pendant le contrôle qualité")?;
-                for i in 0..3 {
-                    bounds[i] = bounds[i].min(p[i]);
-                    bounds[i + 3] = bounds[i + 3].max(p[i]);
-                    center[i] += p[i] / nodes.len() as f64;
+            if buffered {
+                let mut bbox = [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                for node in nodes {
+                    let position = node_index
+                        .get(node)
+                        .ok_or("Nœud absent pendant le contrôle qualité")?;
+                    for (i, &value) in points[position].iter().enumerate() {
+                        bbox[i] = bbox[i].min(value);
+                        bbox[i + 3] = bbox[i + 3].max(value);
+                    }
                 }
+                bounds.push(bbox);
+            } else if nodes.iter().any(|node| node_index.get(node).is_none()) {
+                return Err("Nœud absent pendant le contrôle qualité".into());
             }
             elements.push(Element {
                 tag: *tag,
                 entity: *entity,
                 nodes,
-                center,
-                bounds,
                 quality,
             });
         }
@@ -273,6 +330,7 @@ pub fn assess(
         max_count,
         max_fraction,
         &elements,
+        &bounds,
         jacobians,
         node_index,
         points,
@@ -291,8 +349,9 @@ fn summarize(
     max_count: Option<u64>,
     max_fraction: Option<f64>,
     elements: &[Element<'_>],
+    element_bounds: &[[f64; 6]],
     jacobians: &[f64],
-    node_index: &HashMap<usize, usize>,
+    node_index: &NodeIndex,
     points: &[[f64; 3]],
 ) -> R<Value> {
     let zones = project.get("critical_zones").filter(|v| !v.is_null());
@@ -423,7 +482,7 @@ fn summarize(
             let buffered = buffer > 0.
                 && bounds
                     .iter()
-                    .any(|b| intersects(&element.bounds, b, buffer));
+                    .any(|b| intersects(&element_bounds[element_index], b, buffer));
             if incident || buffered {
                 matched.push(element.tag);
                 if !protected[element_index] {
@@ -498,19 +557,7 @@ fn summarize(
                             if boundary_samples.len() < 32
                                 || replace.is_some_and(|(_, worst)| value < worst)
                             {
-                                let mut center = [0.; 3];
-                                for node in nodes {
-                                    let p = points
-                                        .get(
-                                            *node_index
-                                                .get(node)
-                                                .ok_or("Nœud de facette de contact absent")?,
-                                        )
-                                        .ok_or("Indice de facette de contact hors plage")?;
-                                    for i in 0..3 {
-                                        center[i] += p[i] / nodes.len() as f64;
-                                    }
-                                }
+                                let center = element_center(nodes, node_index, points)?;
                                 let sample = json!({"element_tag":element_tag,"entity_tag":top_entity,
                                     "source_dimension":2,"source_entity_tag":tag,"center":center,"quality":value,"critical":true});
                                 if boundary_samples.len() < 32 {
@@ -626,9 +673,13 @@ fn summarize(
         })
         .collect();
     let mut sample_rows = boundary_samples;
-    sample_rows.extend(samples.iter().map(|&index| { let e=&elements[index]; json!({"element_tag":e.tag,"entity_tag":e.entity,
-        "source_dimension":dimension,"source_entity_tag":e.entity,"center":e.center,"quality":e.quality,
-        "critical":protected_bad[index]})}));
+    for index in samples {
+        let e = &elements[index];
+        let center = element_center(e.nodes, node_index, points)?;
+        sample_rows.push(json!({"element_tag":e.tag,"entity_tag":e.entity,
+            "source_dimension":dimension,"source_entity_tag":e.entity,"center":center,"quality":e.quality,
+            "critical":protected_bad[index]}));
+    }
     sample_rows.sort_by(|a, b| {
         b["critical"].as_bool().cmp(&a["critical"].as_bool()).then(
             a["quality"]
@@ -729,11 +780,21 @@ mod tests {
             tag,
             entity: 1,
             nodes,
-            center: [0.; 3],
-            bounds: [0.; 6],
             quality,
         }
     }
+    #[test]
+    fn compact_and_sparse_tags_preserve_order_and_detect_missing_nodes() {
+        for tags in [[5, 1, 3], [5_000_000, 1, 3]] {
+            let index = NodeIndex::new(&tags).unwrap();
+            assert_eq!(index.get(&tags[0]), Some(0));
+            assert_eq!(index.get(&3), Some(2));
+            assert_eq!(index.get(&2), None);
+            assert_eq!(index.get(&usize::MAX), None);
+            assert!(NodeIndex::new(&[tags[0], tags[0], 1]).is_err());
+        }
+    }
+
     #[test]
     fn incident_index_matches_reference_and_preserves_overlapping_zone_order() {
         let nodes = [
@@ -747,16 +808,15 @@ mod tests {
             .enumerate()
             .map(|(i, n)| test_element(40 - i, n, 0.5))
             .collect();
-        let node_index: HashMap<_, _> = nodes
+        let tags: Vec<_> = nodes
             .iter()
             .flatten()
             .copied()
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .enumerate()
-            .map(|(i, t)| (t, i))
             .collect();
-        let adjacency = NodeIncidence::new(&elements, &node_index, node_index.len()).unwrap();
+        let node_index = NodeIndex::new(&tags).unwrap();
+        let adjacency = NodeIncidence::new(&elements, &node_index, tags.len()).unwrap();
         let mut marks = vec![0; elements.len()];
         for (i, support) in [
             vec![300, 500],
@@ -817,7 +877,8 @@ mod tests {
             .enumerate()
             .map(|(i, n)| test_element(i + 1, n, 0.5))
             .collect();
-        let node_index: HashMap<_, _> = (0..count + 3).map(|i| (i * 7 + 101, i)).collect();
+        let tags: Vec<_> = (0..count + 3).map(|i| i * 7 + 101).collect();
+        let node_index = NodeIndex::new(&tags).unwrap();
         let supports: Vec<HashSet<usize>> = (0..16)
             .map(|zone| (0..600).map(|i| (zone * 6000 + i) * 7 + 101).collect())
             .collect();

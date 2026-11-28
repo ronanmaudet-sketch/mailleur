@@ -19,9 +19,12 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("output/cast3m_pilot"), help="dossier neuf ou vide")
     parser.add_argument("--memory-mib", type=int, default=1024,
                         help="budget mémoire Cast3M en Mio, défaut 1024")
-    parser.add_argument("--reference", action="store_true",
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--step", action="store_true",
+                        help="écrire l’éprouvette en STEP, puis importer ce fichier avant de la mailler")
+    inputs.add_argument("--reference", action="store_true",
                         help="réutiliser la référence quadrilatères/hexaèdres fournie, sans installation Mailleur")
-    parser.add_argument("--reference-directory", type=Path,
+    inputs.add_argument("--reference-directory", type=Path,
                         help="dossier d’un essai Mailleur précédemment généré à relire dans Cast3M")
     args = parser.parse_args()
     if args.memory_mib < 1:
@@ -39,7 +42,10 @@ def main():
         for name in names:
             shutil.copyfile(reference / name, target / name)
     else:
-        generation = subprocess.run([sys.executable, str(HERE / "generer_maillage.py"), "--output", str(target)])
+        command = [sys.executable, str(HERE / "generer_maillage.py"), "--output", str(target)]
+        if args.step:
+            command.append("--step")
+        generation = subprocess.run(command)
         if generation.returncode:
             return generation.returncode
     return subprocess.run([sys.executable, str(HERE / "verifier_calcul.py"), str(target),

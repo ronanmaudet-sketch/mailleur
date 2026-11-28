@@ -1,8 +1,32 @@
 # Corpus à grande échelle et répartition Python / Rust
 
-Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine. Pour les contrôles de la version actuelle, consulter [le bilan rc10](../verification/rc10/README.md).
+Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine. Le [bilan rc10](../verification/rc10/README.md) conserve les résultats de cette version.
 
-Le profil actif `direct_quad_hex` construit des éléments d’ordre 2 directement en Rust.
+## Campagne étendue rc11
+
+Dans le panneau Maillage, choisir **Quad/hex étendu · 15 familles et cas difficiles** et créer un nouveau corpus. Avec l’API, passer `profile="direct_quad_hex_extended"` à `NativeSession.corpus_plan`. En ligne de commande, le même profil génère des maillages d’ordre 2 et conserve les refus de topologie et de qualité. Les plans à six familles restent reproductibles avec leur profil initial.
+
+| Partition | Géométries et situations réservées à cette partition |
+| --- | --- |
+| Entraînement | Rectangle, boîte compacte, plaque trapézoïdale, bloc à perçage centré, barre élancée, bande à progression de taille, plaque à deux trous |
+| Validation | Tôle mince, plaque en parallélogramme, plaque à perçage excentré, plaque concave en L |
+| Test final | Extrusion trapézoïdale, plaque à grand trou centré, bloc à faible ligament entre un perçage et le bord, volume à deux trous |
+
+Le pilote comprend 10 variantes par famille. Les 150 géométries ont été contrôlées par empreinte. Une famille entière appartient à une seule partition. Des formes apparentées existent entre les partitions, par exemple un trapèze plan et un trapèze extrudé. La difficulté combine distorsion, épaisseur, position du trou et seuil minimal de qualité. Les pièces concaves ou à deux trous exercent les refus attendus sur ces primitives.
+
+Quatre tailles candidates sont calculées pour chaque pièce. Le classement fixe de référence trie les stratégies par leur score moyen sur l’entraînement. Le réseau ajuste ses poids sur les mêmes observations, puis la validation choisit les poids et détermine si le classement peut être activé. Le test final mesure séparément le premier choix et un deuxième essai en cas de refus. Les deux politiques ont le même budget et les mêmes résultats de maillage disponibles pour cette comparaison. Les reprises et les durées proviennent du rejeu des quatre réglages mesurés, avec arrêt au premier succès ou après deux essais. La commande interactive `learn` poursuit sa propre recherche suivant son budget. Son temps complet, le solveur et le travail de l’ingénieur se mesurent séparément.
+
+Depuis l’environnement du projet, cette commande exécute toute la campagne dans un espace temporaire, relit chaque maillage produit et livre le bilan, les observations compressées et le modèle dans un dossier neuf.
+
+```sh
+python scripts/validate_extended_corpus.py --output output/pilote_150_cas
+```
+
+Pour effectuer la génération en plusieurs lots, utiliser les commandes `corpus plan`, `run` et `train` décrites plus bas. Le [dossier du pilote étendu](../verification/rc11/apprentissage/README.md) donne les mesures, les réglages et les poids à partager.
+
+## Pilote rc10 conservé
+
+Le profil initial `direct_quad_hex` construit des éléments d’ordre 2 directement en Rust.
 Ses six familles répartissent les configurations entre trois jeux indépendants.
 
 | Utilisation | Géométries |
@@ -165,6 +189,18 @@ au test avant leurs variations de paramètres. Des variantes d'une même
 famille ne doivent pas se retrouver de part et d'autre de cette séparation.
 Le jeu de test sert au bilan final ; il n'est pas utilisé pour corriger les
 poids ni choisir leur activation.
+
+Lors d’une reprise, le modèle conserve la partition de chaque famille déjà rencontrée, même si la famille est absente du corpus courant. Le rapport donne la répartition du corpus courant dans `family_splits` et l’historique cumulé dans `cumulative_family_splits`. Le point de reprise enregistre cet historique ainsi que l’origine des poids. Le champ `weights_trained` indique que les paramètres effectivement retenus ont été appris. Si la validation a conservé l’initialisation aléatoire, ce champ reste faux.
+
+Les anciens modèles et points de reprise restent lisibles. À la reprise d’un entraînement ancien, seules les partitions encore inscrites dans le modèle ou présentes dans le corpus sont connues. Le rapport indique `family_history_complete: false` et l’activation automatique du classement reste désactivée pour cette lignée. Pour établir un historique complet à partir des segments du corpus existant, utiliser la requête native suivante dans une session Python. Le rapport donne le chemin du nouveau modèle. Les versions numérotées précédentes restent disponibles.
+
+```python
+rapport = session.query(
+    "corpus_train",
+    corpus_dir=str(dossier_corpus),
+    training={"warm_start": False, "resume": False},
+)
+```
 
 Le contrôle d'un modèle doit distinguer la prédiction du score, le choix
 effectif d'une stratégie et l'acceptation du maillage produit. Un faible écart

@@ -144,8 +144,8 @@ pub(crate) fn validate_shape_request(project: &Value, dimension: i32, operation:
         if operation == "remesh" {
             return Err("Le remaillage local conservatif de blocs directs n'est pas encore pris en charge ; utiliser une régénération complète explicite".into());
         }
-        if project["geometry"]["kind"] == "import" {
-            return Err("La génération directe structurée exige actuellement une géométrie paramétrique compatible ; aucune substitution par triangles ou tétraèdres n'est effectuée pour une CAO importée".into());
+        if project["geometry"]["kind"] == "import" && (dimension != 3 || shape != "hexahedron") {
+            return Err("Sur une CAO importée, le générateur direct reconnaît les extrusions STEP en mode volume hexaédrique".into());
         }
         if has_spatial_fields(project) {
             return Err("Les champs locaux isotropes ne sont pas appliqués à une grille directe ; utiliser mesh.structured.divisions et grading, ou une famille non structurée".into());
@@ -235,8 +235,23 @@ fn install_direct_mesh(
     selected: &[DimTag],
     max_elements: usize,
     extent: f64,
+    extrusion: Option<&crate::step_extrusion::Extrusion>,
 ) -> R<Value> {
-    let mut generated = crate::direct_cells::generate(project, factor)?;
+    let mut generated = match extrusion {
+        Some(domain) => {
+            let mut mesh = crate::direct_cells::generate_on_domain(project, factor, Some(domain))?;
+            mesh.metadata["scope"] = json!("recognized single convex polygonal STEP extrusion");
+            mesh.metadata["step_extrusion"] = json!({
+                "section_sides": domain.section.len(), "source_cap_entities": domain.caps,
+                "source_volume_in_input_units_cubed": domain.volume,
+                "sweep_in_input_units": domain.sweep, "section_origin_in_input_units":domain.origin,
+                "section_axis_u":domain.x_axis, "section_axis_v":domain.y_axis,
+                "decomposition": if domain.section.len()==4 { "one_block" } else { "centroid_edge_midpoint_sectors" },
+            });
+            mesh
+        }
+        None => crate::direct_cells::generate(project, factor)?,
+    };
     if generated.points.is_empty() || generated.points.iter().flatten().any(|x| !x.is_finite()) {
         return Err("Le générateur direct n'a pas produit de nœuds finis".into());
     }
@@ -1199,21 +1214,11 @@ fn mesh_data(
     build_preview: bool,
 ) -> R<(Value, Value, usize, Value)> {
     let (node_tags, points) = api.nodes()?;
-    let map: HashMap<_, _> = node_tags
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(i, t)| (t, i))
-        .collect();
+    let map = crate::quality::NodeIndex::new(&node_tags)?;
     if points.is_empty() {
         return Err("Le moteur n'a produit aucun nœud".into());
     }
-    if !build_preview
-        && points
-            .iter()
-            .flatten()
-            .any(|coordinate| !coordinate.is_finite())
-    {
+    if points.iter().flatten().any(|coordinate| !coordinate.is_finite()) {
         return Err("Coordonnées de maillage non finies".into());
     }
     let mut cells = Vec::new();
@@ -1265,7 +1270,6 @@ fn mesh_data(
                                 .iter()
                                 .map(|id| {
                                     map.get(id)
-                                        .copied()
                                         .ok_or_else(|| "Nœud absent du catalogue".to_string())
                                 })
                                 .collect::<R<Vec<_>>>()?,
@@ -1278,7 +1282,7 @@ fn mesh_data(
                     // catalogue validation even when its display JSON is omitted.
                     for row in b.nodes.chunks_exact(b.num_nodes) {
                         for id in &row[..b.num_primary] {
-                            if !map.contains_key(id) {
+                            if map.get(id).is_none() {
                                 return Err("Nœud absent du catalogue".into());
                             }
                         }
@@ -1355,7 +1359,11 @@ fn mesh_data(
             upper[d] = upper[d].max(p[d]);
         }
     }
-    let preview = json!({"schema":"atelier.preview.v1","points":points,"node_tags":node_tags,"cells":cells,"surface_triangles":triangles,"face_tags":face_tags,"bounds":[lower,upper],"truncated":all_faces>MAX_PREVIEW_FACES,"units":"m"});
+    let mut preview = json!({"schema":"atelier.preview.v1","points":points,"node_tags":node_tags,
+        "bounds":[lower,upper],"truncated":all_faces>MAX_PREVIEW_FACES,"units":"m"});
+    preview["cells"] = Value::Array(cells);
+    preview["surface_triangles"] = Value::Array(triangles);
+    preview["face_tags"] = Value::Array(face_tags);
     Ok((quality, preview, top_tags.len(), json!(counts)))
 }
 
@@ -1872,6 +1880,26 @@ pub fn run(request: &Value) -> R<Value> {
         native(&api, project)?;
         true
     };
+    // Inspect the analytic STEP curves/surfaces before OCC's general scale
+    // operation (unit conversion) can rewrite planes as equivalent B-splines.
+    let step_extrusion = if kind == "import" && direct_generation {
+        let ext = source
+            .as_deref()
+            .and_then(Path::extension)
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if !["step", "stp"].iter().any(|x| ext.eq_ignore_ascii_case(x)) {
+            return Err(
+                "La génération directe d’une CAO importée exige une extrusion au format STEP"
+                    .into(),
+            );
+        }
+        let bbox = api.bbox(-1, -1)?;
+        let extent = (0..3).map(|i| bbox[i + 3] - bbox[i]).fold(0., f64::max);
+        Some(crate::step_extrusion::recognize(&api, extent)?)
+    } else {
+        None
+    };
     if is_cad {
         let all = maximal_entities(&api)?;
         if factor != 1. {
@@ -2272,6 +2300,7 @@ pub fn run(request: &Value) -> R<Value> {
             &selected,
             max_elements,
             extent,
+            step_extrusion.as_ref(),
         )?;
         for &(dim, slave, master, affine) in &periodic_requests {
             api.mesh_set_periodic(dim, &[slave], &[master], &affine)?;
@@ -2461,6 +2490,9 @@ mod tests {
         assert!(validate_shape_request(&p, 3, "mesh").is_err());
         p.as_object_mut().unwrap().remove("local_sizes");
         p["geometry"]["kind"] = json!("import");
+        // Geometric recognition follows STEP import inside run().
+        assert!(validate_shape_request(&p, 3, "mesh").is_ok());
+        p["mesh"]["element_shape"] = json!("prism");
         assert!(validate_shape_request(&p, 3, "mesh").is_err());
     }
     #[test]

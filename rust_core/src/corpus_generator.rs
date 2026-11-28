@@ -52,12 +52,23 @@ pub const QUAD_HEX_FAMILIES: [&str; 6] = [
     "direct_quad_graded_rectangle",
 ];
 
+pub const EXTENDED: &str = "direct_quad_hex_extended";
+// Keep the six-family generator unchanged so existing plans still resume exactly.
+const EXTENDED_FAMILIES: [&str; 15] = [
+    "quad_rectangle", "hex_compact_box", "quad_tapered_plate", "hex_centered_bore",
+    "hex_slender_bar", "quad_graded_strip", "quad_two_bores",
+    "hex_thin_sheet", "quad_sheared_plate", "quad_eccentric_bore", "quad_concave_l",
+    "hex_tapered_extrusion", "quad_large_centered_bore", "hex_thin_ligament", "hex_two_bores",
+];
+
 fn default_profile() -> String {
     "general".into()
 }
 
 pub fn families(plan: &Plan) -> &'static [&'static str] {
-    if plan.profile == QUAD_HEX {
+    if plan.profile == EXTENDED {
+        &EXTENDED_FAMILIES
+    } else if plan.profile == QUAD_HEX {
         &QUAD_HEX_FAMILIES
     } else if plan.profile == "structured_direct" {
         &DIRECT_FAMILIES
@@ -67,6 +78,13 @@ pub fn families(plan: &Plan) -> &'static [&'static str] {
 }
 
 pub fn split_for_plan(plan: &Plan, family: usize) -> &'static str {
+    if plan.profile == EXTENDED {
+        return match family {
+            0..=6 => "train",
+            7..=10 => "validation",
+            _ => "test",
+        };
+    }
     if plan.profile == QUAD_HEX {
         return match family {
             1 => "validation",
@@ -135,7 +153,7 @@ impl Plan {
             strategies: n(value, "strategies", 4, 4)?,
             shard_size: n(value, "shard_size", 1000, 10000)?,
         };
-        if ![QUAD_HEX, "general", "structured_direct"].contains(&p.profile.as_str()) {
+        if ![QUAD_HEX, EXTENDED, "general", "structured_direct"].contains(&p.profile.as_str()) {
             return Err("Profil de corpus inconnu".into());
         }
         if p.total() == 0 || p.total() > 10_000_000 {
@@ -395,6 +413,9 @@ fn direct_case(index: u64, plan: &Plan) -> Result<Value, String> {
         .div_ceil(family_names.len() as u64)
         .max(1);
     let u = |d| parameter(plan.seed, family, ordinal, count, d, random);
+    if plan.profile == EXTENDED {
+        return extended_case(index, plan, family, random, &u);
+    }
     let w = 5. + 10. * u(0);
     let h = 4. + 8. * u(1);
     let depth = if name == "direct_hex_thin_box" {
@@ -440,6 +461,71 @@ fn direct_case(index: u64, plan: &Plan) -> Result<Value, String> {
         "expected_invalid":false,"defect":if name=="direct_hex_thin_box"{"thin_volume"}else{"none"},"critical_zone_template":Value::Null,
         "generation_requirement":"direct_same_family_no_recombination","project":project}),
     )
+}
+
+/// All families and held-out partitions are fixed before evaluating any action.
+/// In particular, negative controls have valid CAD but unsupported topology.
+fn extended_case(
+    index: u64, plan: &Plan, family: usize, random: bool, u: &impl Fn(usize) -> f64,
+) -> Result<Value, String> {
+    let name = EXTENDED_FAMILIES[family];
+    let volume = name.starts_with("hex_");
+    let mode = if volume { "volume" } else { "planar" };
+    let shape = if volume { "hexahedron" } else { "quadrilateral" };
+    let w = 6. + 5. * u(0);
+    let h = 4. + 3. * u(1);
+    let depth = 2. + 2. * u(2);
+    let side = w.min(h);
+    let plate = |holes: Value| json!({"kind":"plate","width":w,"height":h,"thickness":depth,"holes":holes});
+    let single = |x:f64,y:f64,r:f64| plate(json!([{"x":x,"y":y,"radius":r}]));
+    let box3 = |w:f64,h:f64,d:f64| json!({"kind":"box","width":w,"height":h,"depth":d});
+    let polygon = |outer:Value| json!({"kind":"polygon","outer":outer,"thickness":depth,"holes":[]});
+    let (geometry, defect) = match name {
+        "quad_rectangle" => (plate(json!([])), "none"),
+        "hex_compact_box" => (box3(w,h,depth),"none"),
+        "quad_tapered_plate" | "hex_tapered_extrusion" => {
+            let offset = w*(0.08+0.25*u(3));
+            (polygon(json!([[0.,0.],[w,0.],[w-offset*0.45,h],[offset,h]])), "tapered_section")
+        }
+        "hex_centered_bore" => (single(w/2.,h/2.,side*(0.08+0.09*u(3))), "through_bore"),
+        "hex_slender_bar" => (box3(2.4*w,h*0.48,depth*0.55),"high_aspect_ratio"),
+        "quad_graded_strip" => (json!({"kind":"plate","width":1.8*w,"height":0.68*h,"holes":[]}),"graded_strip"),
+        "quad_two_bores" | "hex_two_bores" => {
+            let r = side*(0.07+0.05*u(3));
+            (plate(json!([{"x":0.28*w,"y":0.5*h,"radius":r},{"x":0.72*w,"y":0.5*h,"radius":r}])), "unsupported_two_bores")
+        }
+        "hex_thin_sheet" => (box3(w,h,side*(0.035+0.06*u(3))),"thin_volume"),
+        "quad_sheared_plate" => {
+            let shear = w*(0.15+0.42*u(3));
+            (polygon(json!([[0.,0.],[w,0.],[w+shear,h],[shear,h]])), "sheared_section")
+        }
+        "quad_eccentric_bore" => (single(w*(0.32+0.08*u(3)),h*0.6,side*(0.09+0.06*u(4))), "eccentric_bore"),
+        "quad_concave_l" => (polygon(json!([[0.,0.],[w,0.],[w,h*0.35],[w*0.4,h*0.35],[w*0.4,h],[0.,h]])), "unsupported_concavity"),
+        "quad_large_centered_bore" => (single(w/2.,h/2.,side*(0.24+0.09*u(3))), "large_bore"),
+        "hex_thin_ligament" => {
+            let r=side*(0.09+0.05*u(3));
+            (single(r+side*(0.035+0.09*u(4)),h*0.5,r), "thin_ligament")
+        }
+        _ => return Err("Famille étendue inconnue".into()),
+    };
+    let size = side*(0.16+0.09*u(5));
+    let grading = if name == "quad_graded_strip" {1.12+0.16*u(4)} else {1.};
+    // Deliberately cross element shape-quality thresholds on difficult geometries.
+    let minimum = if matches!(defect, "through_bore"|"large_bore"|"eccentric_bore"|"thin_ligament"|"thin_volume"|"graded_strip") {
+        0.18+0.4*u(6)
+    } else { 0.12 };
+    let project = json!({"schema_version":1,"name":format!("{name}_{index:07}"),"mode":mode,
+        "units":{"input":"mm","internal":"m"},"geometry":geometry,
+        "mesh":{"element_shape":shape,"order":2,"quadratic_layout":"serendipity","size":size,"min_size":size*0.25,
+            "structured":{"grading":[grading,1.,1.]},"threads":1,"algorithm":"automatic","recombine":false,"max_elements":50_000},
+        "quality_policy":{"poor_threshold":minimum.max(0.25),"minimum_quality":minimum,"strict":false}});
+    let geometry_id=hash_json(&json!({"geometry":geometry,"mode":mode,"units":project["units"]}));
+    let case_id=hash_json(&json!({"generator":GENERATOR_VERSION,"profile":plan.profile,"seed":plan.seed,"index":index,"project":project}));
+    Ok(json!({"schema":"atelier.corpus.generated_case.v1","case_id":case_id,"index":index,
+        "origin":if random{"random"}else{"structured"},"family":name,"family_index":family,
+        "geometry_id":geometry_id,"geometry_group":geometry_id,"split":split_for_plan(plan,family),
+        "expected_invalid":false,"defect":defect,"critical_zone_template":Value::Null,
+        "generation_requirement":"direct_same_family_no_recombination","project":project}))
 }
 
 pub fn strategies(project: &Value, count: u64) -> Vec<(String, Value)> {

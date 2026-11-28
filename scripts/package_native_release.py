@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,8 @@ def main():
     if args.include_history:
         paths.update(path for path in (ROOT / "verification").rglob("*")
                      if path.is_file() and path.resolve() == path and path.name != ".DS_Store")
-    name = "Mailleur_direct_rc10_historique.zip" if args.include_history else "Mailleur_direct_rc10_sources.zip"
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    name = f"Mailleur_direct_{version}_{'historique' if args.include_history else 'sources'}.zip"
     archive = args.output.expanduser().resolve() if args.output else ROOT.parent / name
     if archive.suffix.lower() != ".zip" or archive in paths:
         parser.error("Choisir un fichier ZIP de sortie distinct des sources.")
