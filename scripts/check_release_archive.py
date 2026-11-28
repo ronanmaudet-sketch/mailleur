@@ -50,12 +50,19 @@ def check(archive):
             env.pop(key, None)
         env["PYTHONPATH"] = str(root)
         # Only the delivered core can satisfy ensure_core; a build fallback fails immediately.
-        probe = (
-            "from pathlib import Path; from unittest.mock import patch; from scripts import install; "
-            "from atelier.core_locator import bundled_core_path; "
-            "guard = patch.object(install, 'run', side_effect=AssertionError('Cargo appelé')); "
-            "guard.start(); assert install.ensure_core() == Path.cwd() / bundled_core_path()"
-        )
+        probe = """
+from pathlib import Path
+from unittest.mock import patch
+from scripts import install
+from atelier.core_locator import bundled_core_path
+
+with patch.object(install, "run", side_effect=AssertionError("Cargo appelé")):
+    selected = install.ensure_core()
+expected = Path.cwd() / bundled_core_path()
+# Windows can spell the same temporary directory RUNNER~1 or runneradmin.
+if not selected.samefile(expected):
+    raise RuntimeError(f"Noyau inattendu : {selected} (noyau livré : {expected})")
+"""
         subprocess.run([sys.executable, "-c", probe], cwd=root, env=env, check=True, timeout=30)
         smoke = root / "essai"
         subprocess.run([sys.executable, "scripts/check_native_smoke.py", "--output", str(smoke)],

@@ -6,10 +6,9 @@ Le cas d’essai est un prisme pentagonal dont le sommet est décalé par rappor
 
 ## Ouvrir le maillage fourni
 
-Ce premier essai demande seulement une installation de Cast3M. Extraire l’archive de la rc11, ou placer les fichiers [mesh.unv](mesh.unv) et [verifier.dgibi](verifier.dgibi) dans le même dossier en conservant leurs noms. Depuis la racine du projet extrait, lancer les commandes suivantes. Si tu as téléchargé uniquement les deux fichiers, ouvre le terminal dans leur dossier et utilise la deuxième commande.
+Ce premier essai demande seulement une installation de Cast3M. Extraire le [petit ZIP d’essai](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-essai-Cast3M.zip) et ouvrir un terminal dans le dossier où se trouvent `mesh.unv` et `verifier.dgibi`. Avec le téléchargement complet de Mailleur, ces deux fichiers se trouvent dans `atelier_mailleur/docs/essai_cast3m`. Depuis le dossier des deux fichiers, exécuter la commande suivante.
 
 ```sh
-cd docs/essai_cast3m
 castem26 verifier.dgibi
 ```
 
