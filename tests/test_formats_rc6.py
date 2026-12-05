@@ -6,6 +6,8 @@ https://vtk.org/doc/nightly/html/classvtkQuadraticWedge.html
 https://vtk.org/doc/nightly/html/classvtkQuadraticPyramid.html
 """
 import builtins
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
@@ -72,7 +74,8 @@ class QuadraticPrismPyramidFormats(unittest.TestCase):
             self.assertEqual(topological_dimension, before)
         broken = self.root / "broken.msh"
         broken.write_text("invalid")
-        with self.assertRaises(ValueError):
+        # meshio writes a diagnostic before read_mesh turns its exit into a ValueError.
+        with redirect_stderr(StringIO()), self.assertRaisesRegex(ValueError, "Lecture du maillage impossible"):
             read_mesh(broken)
         self.assertEqual(topological_dimension, before)
 

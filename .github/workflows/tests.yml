@@ -2,6 +2,8 @@ name: Tests multiplateformes
 
 on:
   push:
+    branches-ignore:
+      - 'publication/**'
   pull_request:
   workflow_dispatch:
 
