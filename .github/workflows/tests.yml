@@ -22,7 +22,7 @@ jobs:
             package: macOS-x86_64
           - os: windows-latest
             package: Windows-x86_64
-          - os: macos-15
+          - os: macos-26
             python: "3.12"
             package: macOS-arm64
     steps:
