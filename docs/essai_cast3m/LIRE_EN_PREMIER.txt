@@ -1,4 +1,4 @@
-Essayer le résultat de Mailleur 1.0.0rc11 dans Cast3M
+Essayer le résultat de Mailleur 1.0.0rc12 dans Cast3M
 
 1. Extraire tous les fichiers de ce ZIP dans un même dossier.
 2. Depuis ce dossier, lancer Cast3M sur verifier.dgibi.
@@ -12,7 +12,7 @@ son import et ses groupes dans Cast3M. L’essai a été réalisé avec Cast3M
 2026.0 sur Mac Apple Silicon. Ce ZIP s’utilise avec Cast3M déjà installé.
 
 Guide illustré, pièce STEP et commande pour refaire le maillage :
-https://github.com/ronanmaudet-sketch/mailleur/blob/v1.0.0-rc11/docs/essai_cast3m/README.md
+https://github.com/ronanmaudet-sketch/mailleur/blob/v1.0.0-rc12/docs/essai_cast3m/README.md
 
 Le maillage s’est-il ouvert sur votre poste ?
 https://github.com/ronanmaudet-sketch/mailleur/issues/new?template=retour_cast3m.yml

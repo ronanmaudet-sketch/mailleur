@@ -84,9 +84,11 @@ fn intersects(a: &[f64; 6], b: &[f64; 6], buffer: f64) -> bool {
     (0..3).all(|i| a[i] <= b[i + 3] + buffer && a[i + 3] >= b[i] - buffer)
 }
 
-/// Compressed adjacency is built only for several unbuffered boundary zones.
+/// Compressed adjacency is built for repeated zero-margin queries or alongside
+/// the optional spatial index for selective buffered queries.
 /// A shared node is stored once per incident element, without a Vec allocation
-/// for every node. Single-zone and buffered checks retain their cheap scan.
+/// for every node. It also preserves incident elements when a buffered zone
+/// uses the spatial index: CAD boxes never replace explicit node adjacency.
 struct NodeIncidence {
     offsets: Vec<usize>,
     // Production meshes are limited to two million cells. Compact indices
@@ -139,6 +141,19 @@ impl NodeIncidence {
         stamp: u32,
     ) -> Vec<usize> {
         let mut selected = Vec::new();
+        self.append_matching(support, node_index, marks, stamp, &mut selected);
+        order_selected(&mut selected, marks, stamp);
+        selected
+    }
+
+    fn append_matching(
+        &self,
+        support: &HashSet<usize>,
+        node_index: &NodeIndex,
+        marks: &mut [u32],
+        stamp: u32,
+        selected: &mut Vec<usize>,
+    ) {
         for tag in support {
             if let Some(node) = node_index.get(tag) {
                 for &element in &self.elements[self.offsets[node]..self.offsets[node + 1]] {
@@ -150,20 +165,220 @@ impl NodeIncidence {
                 }
             }
         }
-        // Restore exactly the original mesh traversal order for report IDs,
-        // floating-point sums, and deterministic overlapping-zone results.
-        if selected.len() > marks.len() / 8 {
-            selected.clear();
-            selected.extend(
-                marks
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, mark)| (*mark == stamp).then_some(i)),
-            );
-        } else {
-            selected.sort_unstable();
+    }
+}
+
+fn order_selected(selected: &mut Vec<usize>, marks: &[u32], stamp: u32) {
+    // Restore exactly the original mesh traversal order for report IDs,
+    // floating-point sums, and deterministic overlapping-zone results.
+    if selected.len() > marks.len() / 8 {
+        selected.clear();
+        selected.extend(
+            marks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, mark)| (*mark == stamp).then_some(i)),
+        );
+    } else {
+        selected.sort_unstable();
+    }
+}
+
+const SPATIAL_LEAF_SIZE: usize = 16;
+const SPATIAL_MIN_ELEMENTS: usize = 4096;
+const SPATIAL_MIN_ZONES: usize = 8;
+
+struct BoundsNode {
+    bounds: [f64; 6],
+    // Internal nodes point to two consecutive children; leaves to a range in
+    // the compact permutation. count == 0 distinguishes internal nodes.
+    first: u32,
+    count: u32,
+}
+
+struct ElementBoundsIndex {
+    nodes: Vec<BoundsNode>,
+    elements: Vec<u32>,
+    entities: BTreeMap<i32, Vec<u32>>,
+}
+
+fn valid_bounds(bounds: &[f64; 6]) -> bool {
+    bounds.iter().all(|x| x.is_finite()) && (0..3).all(|i| bounds[i] <= bounds[i + 3])
+}
+
+fn enclosing_bounds(element_bounds: &[[f64; 6]]) -> Option<[f64; 6]> {
+    let mut bounds = *element_bounds.first()?;
+    for element in element_bounds {
+        if !valid_bounds(element) {
+            return None;
         }
-        selected
+        for i in 0..3 {
+            bounds[i] = bounds[i].min(element[i]);
+            bounds[i + 3] = bounds[i + 3].max(element[i + 3]);
+        }
+    }
+    Some(bounds)
+}
+
+// This estimates work only; it never decides whether an element belongs to a
+// zone. Broad boxes and tiny workloads keep the original allocation-free scan.
+fn selective_buffered_query(domain: &[f64; 6], bounds: &[[f64; 6]], buffer: f64) -> bool {
+    let mut fraction = 0.;
+    for bounds in bounds {
+        if !valid_bounds(bounds) {
+            return false;
+        }
+        let mut overlap = 1.;
+        for axis in 0..3 {
+            let low = (bounds[axis] - buffer).max(domain[axis]);
+            let high = (bounds[axis + 3] + buffer).min(domain[axis + 3]);
+            if low > high {
+                overlap = 0.;
+                break;
+            }
+            let extent = domain[axis + 3] - domain[axis];
+            if extent > 0. {
+                overlap *= (high - low) / extent;
+            }
+        }
+        fraction += overlap;
+        if !fraction.is_finite() || fraction >= 0.25 {
+            return false;
+        }
+    }
+    true
+}
+
+impl ElementBoundsIndex {
+    fn new(
+        elements: &[Element<'_>],
+        element_bounds: &[[f64; 6]],
+        domain: [f64; 6],
+    ) -> Option<Self> {
+        if elements.is_empty()
+            || elements.len() != element_bounds.len()
+            || elements.len() > u32::MAX as usize / 2
+        {
+            return None;
+        }
+        let mut index = Self {
+            nodes: Vec::with_capacity(4 * elements.len().div_ceil(SPATIAL_LEAF_SIZE)),
+            elements: (0..elements.len() as u32).collect(),
+            entities: BTreeMap::new(),
+        };
+        for (i, element) in elements.iter().enumerate() {
+            index
+                .entities
+                .entry(element.entity)
+                .or_default()
+                .push(i as u32);
+        }
+        index.nodes.push(BoundsNode {
+            bounds: domain,
+            first: 0,
+            count: 0,
+        });
+        index.build(0, 0, elements.len(), element_bounds);
+        Some(index)
+    }
+
+    fn build(&mut self, node: usize, start: usize, end: usize, element_bounds: &[[f64; 6]]) {
+        if end - start <= SPATIAL_LEAF_SIZE {
+            self.nodes[node].first = start as u32;
+            self.nodes[node].count = (end - start) as u32;
+            return;
+        }
+        let bounds = self.nodes[node].bounds;
+        let axis = (0..3)
+            .max_by(|a, b| (bounds[*a + 3] - bounds[*a]).total_cmp(&(bounds[*b + 3] - bounds[*b])))
+            .unwrap();
+        let middle = start + (end - start) / 2;
+        self.elements[start..end].select_nth_unstable_by(middle - start, |a, b| {
+            let a_bounds = &element_bounds[*a as usize];
+            let b_bounds = &element_bounds[*b as usize];
+            (a_bounds[axis] * 0.5 + a_bounds[axis + 3] * 0.5)
+                .total_cmp(&(b_bounds[axis] * 0.5 + b_bounds[axis + 3] * 0.5))
+                .then(a.cmp(b))
+        });
+        let first = self.nodes.len();
+        self.nodes[node].first = first as u32;
+        for (begin, end) in [(start, middle), (middle, end)] {
+            let mut bounds = element_bounds[self.elements[begin] as usize];
+            for &element in &self.elements[begin + 1..end] {
+                let other = &element_bounds[element as usize];
+                for i in 0..3 {
+                    bounds[i] = bounds[i].min(other[i]);
+                    bounds[i + 3] = bounds[i + 3].max(other[i + 3]);
+                }
+            }
+            self.nodes.push(BoundsNode {
+                bounds,
+                first: 0,
+                count: 0,
+            });
+        }
+        self.build(first, start, middle, element_bounds);
+        self.build(first + 1, middle, end, element_bounds);
+    }
+
+    fn append_buffered(
+        &self,
+        element_bounds: &[[f64; 6]],
+        bounds: &[[f64; 6]],
+        buffer: f64,
+        marks: &mut [u32],
+        stamp: u32,
+        selected: &mut Vec<usize>,
+    ) {
+        let mut stack = vec![0usize];
+        while let Some(node) = stack.pop() {
+            let node = &self.nodes[node];
+            if !bounds
+                .iter()
+                .any(|bounds| intersects(&node.bounds, bounds, buffer))
+            {
+                continue;
+            }
+            if node.count == 0 {
+                stack.push(node.first as usize + 1);
+                stack.push(node.first as usize);
+                continue;
+            }
+            for &element in &self.elements[node.first as usize..(node.first + node.count) as usize]
+            {
+                let element = element as usize;
+                // The exact original conservative predicate remains the final
+                // test, including inclusive boundaries and floating-point sums.
+                if marks[element] != stamp
+                    && bounds
+                        .iter()
+                        .any(|b| intersects(&element_bounds[element], b, buffer))
+                {
+                    marks[element] = stamp;
+                    selected.push(element);
+                }
+            }
+        }
+    }
+
+    fn append_entities(
+        &self,
+        wanted: &BTreeSet<i32>,
+        marks: &mut [u32],
+        stamp: u32,
+        selected: &mut Vec<usize>,
+    ) {
+        for tag in wanted {
+            if let Some(elements) = self.entities.get(tag) {
+                for &element in elements {
+                    let element = element as usize;
+                    if marks[element] != stamp {
+                        marks[element] = stamp;
+                        selected.push(element);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -383,7 +598,7 @@ fn summarize(
                 && zone.get("buffer").and_then(Value::as_f64).unwrap_or(0.) == 0.
         })
         .count();
-    let incidence = if indexed_zones >= 3 && elements.len() >= 256 {
+    let mut incidence = if indexed_zones >= 3 && elements.len() >= 256 {
         Some(NodeIncidence::new(elements, node_index, points.len())?)
     } else {
         None
@@ -393,6 +608,21 @@ fn summarize(
     } else {
         Vec::new()
     };
+    let buffered_zones = zone_rows
+        .iter()
+        .filter(|zone| {
+            zone.get("buffer")
+                .and_then(Value::as_f64)
+                .is_some_and(|b| b > 0.)
+        })
+        .count();
+    let spatial_domain =
+        if buffered_zones >= SPATIAL_MIN_ZONES && elements.len() >= SPATIAL_MIN_ELEMENTS {
+            enclosing_bounds(element_bounds)
+        } else {
+            None
+        };
+    let mut spatial_index = None;
     let mut catalogs: BTreeMap<i32, HashSet<i32>> = BTreeMap::new();
     let mut support_cache: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
     let mut bounds_cache: BTreeMap<(i32, i32), [f64; 6]> = BTreeMap::new();
@@ -463,9 +693,47 @@ fn summarize(
         let mut zone_min = f64::INFINITY;
         let mut zone_sum = 0.;
         let mut severity = 0.;
-        let selected = if buffer == 0. && dim < dimension {
+        let incident_only = buffer == 0. && dim < dimension && incidence.is_some();
+        let indexed_buffer = buffer > 0.
+            && spatial_domain
+                .as_ref()
+                .is_some_and(|domain| selective_buffered_query(domain, &bounds, buffer));
+        if indexed_buffer && spatial_index.is_none() {
+            spatial_index =
+                ElementBoundsIndex::new(elements, element_bounds, spatial_domain.unwrap());
+            if spatial_index.is_some() && incidence.is_none() {
+                incidence = Some(NodeIncidence::new(elements, node_index, points.len())?);
+                marks.resize(elements.len(), 0);
+            }
+        }
+        let selected = if incident_only {
             incidence.as_ref().map(|index| {
                 index.matching(&support, node_index, &mut marks, zone_index as u32 + 1)
+            })
+        } else if indexed_buffer {
+            spatial_index.as_ref().map(|index| {
+                let stamp = zone_index as u32 + 1;
+                let mut selected = Vec::new();
+                incidence.as_ref().unwrap().append_matching(
+                    &support,
+                    node_index,
+                    &mut marks,
+                    stamp,
+                    &mut selected,
+                );
+                if dim == dimension {
+                    index.append_entities(&wanted, &mut marks, stamp, &mut selected);
+                }
+                index.append_buffered(
+                    element_bounds,
+                    &bounds,
+                    buffer,
+                    &mut marks,
+                    stamp,
+                    &mut selected,
+                );
+                order_selected(&mut selected, &marks, stamp);
+                selected
             })
         } else {
             None
@@ -476,7 +744,7 @@ fn summarize(
         };
         for element_index in selected_indices {
             let element = &elements[element_index];
-            let incident = selected.is_some()
+            let incident = incident_only
                 || (dim == dimension && wanted.contains(&element.entity))
                 || element.nodes.iter().any(|n| support.contains(n));
             let buffered = buffer > 0.
@@ -912,6 +1180,393 @@ mod tests {
         let b = [1.1, 0., 0., 2., 1., 1.];
         assert!(!intersects(&a, &b, 0.05));
         assert!(intersects(&a, &b, 0.2));
+    }
+
+    fn buffered_scan(
+        elements: &[Element<'_>],
+        element_bounds: &[[f64; 6]],
+        support: &HashSet<usize>,
+        wanted: &BTreeSet<i32>,
+        top_dimension: bool,
+        bounds: &[[f64; 6]],
+        buffer: f64,
+    ) -> Vec<usize> {
+        elements
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                ((top_dimension && wanted.contains(&e.entity))
+                    || e.nodes.iter().any(|n| support.contains(n))
+                    || bounds
+                        .iter()
+                        .any(|b| intersects(&element_bounds[i], b, buffer)))
+                .then_some(i)
+            })
+            .collect()
+    }
+
+    fn buffered_indexed(
+        index: &ElementBoundsIndex,
+        incidence: &NodeIncidence,
+        element_bounds: &[[f64; 6]],
+        node_index: &NodeIndex,
+        support: &HashSet<usize>,
+        wanted: &BTreeSet<i32>,
+        top_dimension: bool,
+        bounds: &[[f64; 6]],
+        buffer: f64,
+        marks: &mut [u32],
+        stamp: u32,
+    ) -> Vec<usize> {
+        let mut selected = Vec::new();
+        incidence.append_matching(support, node_index, marks, stamp, &mut selected);
+        if top_dimension {
+            index.append_entities(wanted, marks, stamp, &mut selected);
+        }
+        index.append_buffered(element_bounds, bounds, buffer, marks, stamp, &mut selected);
+        order_selected(&mut selected, marks, stamp);
+        selected
+    }
+
+    #[test]
+    fn buffered_index_matches_scan_with_random_boxes_incidence_entities_and_quality_ties() {
+        // Fixed integer generator: no external RNG, seed or machine-dependent
+        // data. Some zero-width boxes and repeated qualities stress ties.
+        let mut state = 0xc53a_90e1_fa61_273bu64;
+        let mut random = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let nodes: Vec<_> = (0..16_384).map(|i| [i + 1, i + 2, i + 3, i + 4]).collect();
+        let (elements, element_bounds): (Vec<_>, Vec<_>) = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, nodes)| {
+                let mut e = test_element(20_000 - i, nodes, (i % 8 + 1) as f64 / 10.);
+                e.entity = (i % 9 + 1) as i32;
+                let mut bounds = [0.; 6];
+                for axis in 0..3 {
+                    bounds[axis] = random() * 200. - 100.;
+                    bounds[axis + 3] = bounds[axis] + if i % 37 == 0 { 0. } else { random() * 4. };
+                }
+                (e, bounds)
+            })
+            .unzip();
+        let tags: Vec<_> = (1..=nodes.len() + 3).collect();
+        let node_index = NodeIndex::new(&tags).unwrap();
+        let incidence = NodeIncidence::new(&elements, &node_index, tags.len()).unwrap();
+        let index = ElementBoundsIndex::new(
+            &elements,
+            &element_bounds,
+            enclosing_bounds(&element_bounds).unwrap(),
+        )
+        .unwrap();
+        let mut marks = vec![0; elements.len()];
+        let mut protected_scan = vec![false; elements.len()];
+        let mut protected_index = protected_scan.clone();
+        for zone in 0..96 {
+            let bounds: Vec<_> = (0..zone % 3 + 1)
+                .map(|_| {
+                    let mut bounds = [0.; 6];
+                    for axis in 0..3 {
+                        bounds[axis] = random() * 240. - 120.;
+                        bounds[axis + 3] = bounds[axis] + random() * 30.;
+                    }
+                    bounds
+                })
+                .collect();
+            let support: HashSet<_> = (0..zone % 19)
+                .map(|_| (random() * nodes.len() as f64) as usize + 1)
+                .collect();
+            let wanted = BTreeSet::from([(zone % 9 + 1) as i32]);
+            let buffer = [0., 0.125, 1., 12.5][zone % 4];
+            let reference = buffered_scan(
+                &elements,
+                &element_bounds,
+                &support,
+                &wanted,
+                zone % 7 == 0,
+                &bounds,
+                buffer,
+            );
+            let result = buffered_indexed(
+                &index,
+                &incidence,
+                &element_bounds,
+                &node_index,
+                &support,
+                &wanted,
+                zone % 7 == 0,
+                &bounds,
+                buffer,
+                &mut marks,
+                zone as u32 + 1,
+            );
+            assert_eq!(result, reference, "zone {zone}");
+            // Report IDs, addition order, overlapping protection and quality
+            // thresholds must also remain exactly unchanged, bit for bit.
+            let summarize = |selection: &[usize], protected: &mut [bool]| {
+                let mut sum = 0.;
+                let mut severity = 0.;
+                let mut ids = Vec::new();
+                let mut newly_protected = 0;
+                for &i in selection {
+                    sum += elements[i].quality;
+                    if elements[i].quality < 0.55 {
+                        severity += 0.55 - elements[i].quality;
+                        ids.push(elements[i].tag);
+                    }
+                    if !protected[i] {
+                        protected[i] = true;
+                        newly_protected += 1;
+                    }
+                }
+                (sum.to_bits(), severity.to_bits(), ids, newly_protected)
+            };
+            assert_eq!(
+                summarize(&result, &mut protected_index),
+                summarize(&reference, &mut protected_scan)
+            );
+        }
+        assert_eq!(protected_index, protected_scan);
+    }
+
+    #[test]
+    fn buffered_tree_preserves_inclusive_boundaries_degenerate_boxes_and_overflow() {
+        let nodes = [1];
+        for count in [1, 15, 16, 17, 33, 257] {
+            let elements: Vec<_> = (0..count)
+                .map(|i| test_element(i + 1, &nodes, 0.5))
+                .collect();
+            let element_bounds: Vec<_> = (0..count)
+                .map(|i| {
+                    let x = [0., 1., f64::from_bits(1f64.to_bits() + 1), -1., 1e308][i % 5];
+                    [x, 0., -1., x, 1., 0.]
+                })
+                .collect();
+            let index = ElementBoundsIndex::new(
+                &elements,
+                &element_bounds,
+                enclosing_bounds(&element_bounds).unwrap(),
+            )
+            .unwrap();
+            let cases = [
+                (vec![], 0.),
+                (vec![[0., 0., 0., 0., 0., 0.]], 0.),
+                (vec![[1., -1., -1., 1., 0., 0.]], 0.),
+                (vec![[0., -1., -1., 0., 0., 0.]], 1.),
+                (vec![[-1e308, -1e308, -1e308, 1e308, 1e308, 1e308]], 1e308),
+                (
+                    vec![[0., 0., 0., 1., 1., 1.], [1., 0., 0., 2., 1., 1.]],
+                    0.125,
+                ),
+            ];
+            let mut marks = vec![0; count];
+            for (zone, (bounds, buffer)) in cases.iter().enumerate() {
+                let mut actual = Vec::new();
+                index.append_buffered(
+                    &element_bounds,
+                    bounds,
+                    *buffer,
+                    &mut marks,
+                    zone as u32 + 1,
+                    &mut actual,
+                );
+                order_selected(&mut actual, &marks, zone as u32 + 1);
+                let reference: Vec<_> = element_bounds
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, element)| {
+                        bounds
+                            .iter()
+                            .any(|b| intersects(element, b, *buffer))
+                            .then_some(i)
+                    })
+                    .collect();
+                assert_eq!(actual, reference, "count {count}, zone {zone}");
+            }
+        }
+    }
+
+    #[test]
+    fn buffered_query_work_estimate_keeps_broad_and_planar_boxes_on_scan() {
+        let domain = [0., 0., 0., 100., 100., 100.];
+        assert!(!selective_buffered_query(&domain, &[domain], 0.1));
+        assert!(!selective_buffered_query(
+            &domain,
+            &[[0., 0., 0., 50., 100., 100.]],
+            0.1
+        ));
+        assert!(selective_buffered_query(
+            &domain,
+            &[[0., 0., 0., 1., 1., 1.]],
+            0.1
+        ));
+        let planar = [0., 0., 0., 100., 100., 0.];
+        assert!(!selective_buffered_query(&planar, &[planar], 0.1));
+        assert!(selective_buffered_query(
+            &planar,
+            &[[0., 0., 0., 1., 1., 0.]],
+            0.1
+        ));
+        assert!(!selective_buffered_query(&domain, &[[f64::NAN; 6]], 0.1));
+        assert!(enclosing_bounds(&[]).is_none());
+        let mut invalid = [0.; 6];
+        invalid[0] = f64::INFINITY;
+        assert!(enclosing_bounds(&[invalid]).is_none());
+    }
+
+    #[test]
+    #[ignore = "Release-profile microbenchmark; run explicitly with --ignored --nocapture"]
+    fn buffered_spatial_index_benchmark() {
+        run_buffered_spatial_benchmark(16, 16, 16, 8);
+        run_buffered_spatial_benchmark(60, 50, 40, 16);
+    }
+
+    fn run_buffered_spatial_benchmark(nx: usize, ny: usize, nz: usize, zones: usize) {
+        let offsets = [
+            [0, 0, 0],
+            [2, 0, 0],
+            [2, 2, 0],
+            [0, 2, 0],
+            [0, 0, 2],
+            [2, 0, 2],
+            [2, 2, 2],
+            [0, 2, 2],
+            [1, 0, 0],
+            [2, 1, 0],
+            [1, 2, 0],
+            [0, 1, 0],
+            [1, 0, 2],
+            [2, 1, 2],
+            [1, 2, 2],
+            [0, 1, 2],
+            [0, 0, 1],
+            [2, 0, 1],
+            [2, 2, 1],
+            [0, 2, 1],
+        ];
+        let node_tag = |x, y, z| (z * (2 * ny + 1) + y) * (2 * nx + 1) + x + 1;
+        let mut seen = HashSet::new();
+        let mut tags_by_index = Vec::new();
+        let mut nodes = Vec::new();
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let tags = offsets.map(|p| node_tag(2 * x + p[0], 2 * y + p[1], 2 * z + p[2]));
+                    for tag in tags {
+                        if seen.insert(tag) {
+                            tags_by_index.push(tag);
+                        }
+                    }
+                    nodes.push(tags);
+                }
+            }
+        }
+        let node_index = NodeIndex::new(&tags_by_index).unwrap();
+        let (elements, element_bounds): (Vec<_>, Vec<_>) = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, nodes)| {
+                let (x, y, z) = (i % nx, i / nx % ny, i / (nx * ny));
+                let element = test_element(i + 1, nodes, (i % 8 + 1) as f64 / 10.);
+                let bounds = [
+                    x as f64,
+                    y as f64,
+                    z as f64,
+                    (x + 1) as f64,
+                    (y + 1) as f64,
+                    (z + 1) as f64,
+                ];
+                (element, bounds)
+            })
+            .unzip();
+        let queries: Vec<_> = (0..zones)
+            .map(|zone| {
+                let support = (0..12)
+                    .map(|j| node_tag((zone * 2 * nx / (zones + 1) + j).min(2 * nx), 2, 2))
+                    .collect::<HashSet<_>>();
+                let b = zone as f64 * nx as f64 / (zones + 1) as f64;
+                (support, vec![[b, 5., 5., b + 1.5, 8.5, 9.5]])
+            })
+            .collect();
+        let empty = BTreeSet::new();
+        let mut scan_runs = Vec::new();
+        let mut build_runs = Vec::new();
+        let mut query_runs = Vec::new();
+        let mut total_runs = Vec::new();
+        let mut capacity_bytes = 0;
+        let mut build_cursor_bytes = 0;
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            let reference: Vec<_> = queries
+                .iter()
+                .map(|(support, bounds)| {
+                    buffered_scan(
+                        &elements,
+                        &element_bounds,
+                        support,
+                        &empty,
+                        false,
+                        bounds,
+                        0.125,
+                    )
+                })
+                .collect();
+            scan_runs.push(started.elapsed().as_secs_f64());
+            let started = std::time::Instant::now();
+            let domain = enclosing_bounds(&element_bounds).unwrap();
+            let index = ElementBoundsIndex::new(&elements, &element_bounds, domain).unwrap();
+            let incidence =
+                NodeIncidence::new(&elements, &node_index, tags_by_index.len()).unwrap();
+            let mut marks = vec![0; elements.len()];
+            let build_seconds = started.elapsed().as_secs_f64();
+            build_runs.push(build_seconds);
+            capacity_bytes = index.nodes.capacity() * std::mem::size_of::<BoundsNode>()
+                + index.elements.capacity() * std::mem::size_of::<u32>()
+                + index
+                    .entities
+                    .values()
+                    .map(|v| v.capacity() * std::mem::size_of::<u32>())
+                    .sum::<usize>()
+                + incidence.offsets.capacity() * std::mem::size_of::<usize>()
+                + incidence.elements.capacity() * std::mem::size_of::<u32>()
+                + marks.capacity() * std::mem::size_of::<u32>();
+            build_cursor_bytes = tags_by_index.len() * std::mem::size_of::<usize>();
+            let started = std::time::Instant::now();
+            let actual: Vec<_> = queries
+                .iter()
+                .enumerate()
+                .map(|(zone, (support, bounds))| {
+                    buffered_indexed(
+                        &index,
+                        &incidence,
+                        &element_bounds,
+                        &node_index,
+                        support,
+                        &empty,
+                        false,
+                        bounds,
+                        0.125,
+                        &mut marks,
+                        zone as u32 + 1,
+                    )
+                })
+                .collect();
+            let query_seconds = started.elapsed().as_secs_f64();
+            query_runs.push(query_seconds);
+            total_runs.push(build_seconds + query_seconds);
+            assert_eq!(actual, reference);
+        }
+        let median = |runs: &mut [f64]| {
+            runs.sort_by(f64::total_cmp);
+            runs[runs.len() / 2]
+        };
+        let scan_seconds = median(&mut scan_runs);
+        let build_seconds = median(&mut build_runs);
+        let query_seconds = median(&mut query_runs);
+        let total_seconds = median(&mut total_runs);
+        println!("BUFFERED_ZONE_BENCHMARK profile=release elements={} nodes={} nodes_per_element=20 zones={} repeats=5 statistic=median scan_seconds={scan_seconds:.9} index_build_seconds={build_seconds:.9} indexed_queries_seconds={query_seconds:.9} index_build_and_queries_seconds={total_seconds:.9} persistent_vec_capacity_bytes={capacity_bytes} temporary_csr_cursor_bytes={build_cursor_bytes} memory_excludes=allocator_btree_metadata_results_input_fixture", elements.len(), tags_by_index.len(), queries.len());
     }
     #[test]
     fn strict_rejection_and_search_trial_are_distinct() {

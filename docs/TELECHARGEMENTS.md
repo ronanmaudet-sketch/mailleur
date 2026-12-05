@@ -1,6 +1,6 @@
 # Télécharger et lancer Mailleur
 
-Sur la [page de la rc11](https://github.com/ronanmaudet-sketch/mailleur/releases/tag/v1.0.0-rc11), choisir dans **Assets** le ZIP portant le nom du système et de l’architecture du poste. Il contient les exemples, les sources et le noyau Rust déjà compilé. La première ouverture installe les dépendances Python dans le dossier extrait et demande une connexion Internet. Pour utiliser Cast3M, le solveur s’installe séparément.
+Sur la [page de la rc12](https://github.com/ronanmaudet-sketch/mailleur/releases/tag/v1.0.0-rc12), choisir dans **Assets** le ZIP portant le nom du système et de l’architecture du poste. Il contient les exemples, les sources et le noyau Rust déjà compilé. La première ouverture installe les dépendances Python dans le dossier extrait et demande une connexion Internet. Pour utiliser Cast3M, le solveur s’installe séparément.
 
 | Poste | Archive à choisir lorsqu’elle figure dans Assets | Démarrage après extraction |
 | --- | --- | --- |
@@ -20,10 +20,10 @@ Si plusieurs versions de Python coexistent et que le lanceur détecte un interpr
 Comparer l’empreinte SHA-256 du ZIP à la valeur dans le fichier `.zip.sha256` publié à côté de lui. Par exemple, depuis le dossier où se trouvent les deux fichiers sur un Mac Apple Silicon, utiliser la commande suivante.
 
 ```sh
-shasum -a 256 -c Mailleur-1.0.0-rc11-macOS-arm64.zip.sha256
+shasum -a 256 -c Mailleur-1.0.0-rc12-macOS-arm64.zip.sha256
 ```
 
-Sur Linux, utiliser `sha256sum -c` avec le nom du fichier de contrôle Linux. Sur Windows, `Get-FileHash .\Mailleur-1.0.0-rc11-Windows-x86_64.zip -Algorithm SHA256` dans PowerShell affiche la valeur à comparer. Le manifeste inclus donne aussi l’empreinte de chaque fichier, noyau compris.
+Sur Linux, utiliser `sha256sum -c` avec le nom du fichier de contrôle Linux. Sur Windows, `Get-FileHash .\Mailleur-1.0.0-rc12-Windows-x86_64.zip -Algorithm SHA256` dans PowerShell affiche la valeur à comparer. Le manifeste inclus donne aussi l’empreinte de chaque fichier, noyau compris.
 
 ## Refaire une archive sur une autre machine
 
@@ -32,8 +32,8 @@ Depuis le répertoire des sources et avec l’environnement Python du projet act
 ```sh
 cargo test --locked --manifest-path rust_core/Cargo.toml
 cargo build --locked --release --manifest-path rust_core/Cargo.toml
-python scripts/package_native_release.py --with-native --output dist/Mailleur-1.0.0-rc11-macOS-arm64.zip
-python scripts/check_release_archive.py dist/Mailleur-1.0.0-rc11-macOS-arm64.zip
+python scripts/package_native_release.py --with-native --output dist/Mailleur-1.0.0-rc12-macOS-arm64.zip
+python scripts/check_release_archive.py dist/Mailleur-1.0.0-rc12-macOS-arm64.zip
 ```
 
 La construction vérifie l’identité et la version du noyau. La vérification compare les empreintes du paquet aux fichiers de construction, extrait le contenu dans un dossier neuf, confirme que l’installeur y trouve le binaire livré et exerce le maillage automatique en quadrilatères et en hexaèdres aux ordres 1 et 2. Elle relit les quatre maillages écrits. Le paquet est propre à la plateforme et à ses bibliothèques système.

@@ -85,6 +85,8 @@
           <label class="checkbox-field" hidden><input id="mesh-recombine" type="checkbox" disabled><span>Ancienne recombinaison retirée<small>Choisir une forme directe pour migrer ce projet.</small></span></label>
           <div id="structured-settings">
             <div class="section-title separated">Grille structurée directe</div>
+            <p id="structured-knots-note" class="field-hint" hidden>Coordonnées de grille explicites conservées. Réinitialiser pour modifier les divisions et progressions.</p>
+            <button id="structured-knots-reset" type="button" hidden>Revenir aux divisions et progressions</button>
             <label class="checkbox-field"><input id="mesh-use-divisions" type="checkbox"><span>Fixer les divisions par direction<small>Sinon le noyau utilise la taille cible.</small></span></label>
             <div class="field-grid">
               <label class="field"><span>Divisions X</span><input id="mesh-divisions-x" type="number" min="1" max="2000" step="1" value="1"></label>

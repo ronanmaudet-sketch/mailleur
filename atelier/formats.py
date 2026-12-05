@@ -8,6 +8,7 @@ Les dépendances sont importées à la demande pour garder le diagnostic lisible
 from __future__ import annotations
 
 from contextlib import contextmanager, redirect_stdout
+from dataclasses import dataclass
 import io
 import json
 import os
@@ -226,6 +227,27 @@ def _summary(mesh):
 def _groups(mesh):
     return {"elements": {name: sum(len(v) for v in parts) for name, parts in mesh.cell_sets.items()},
             "node_sets": {name: len(values) for name, values in mesh.point_sets.items()}}
+
+
+@dataclass(frozen=True)
+class _PreparedExport:
+    """One normalized I/O view, scoped to a single conversion or bundle.
+
+    Array buffers are read-only: format writers may derive their own data but
+    cannot alter the mesh used by the following exports. This is deliberately
+    not a source-file cache; every public operation observes the file anew.
+    """
+    mesh: object
+    names: dict
+
+
+def _prepare_export(source):
+    mesh, names = _read(source)
+    for array in (mesh.points, *(cell.data for cell in mesh.cells),
+                  *(values for parts in mesh.cell_sets.values() for values in parts),
+                  *mesh.point_sets.values()):
+        array.setflags(write=False)
+    return _PreparedExport(mesh, names)
 
 
 def _analysis_mesh(mesh):
@@ -790,7 +812,7 @@ def convert_mesh(source: Path, target: Path, format_name: str, *, planar: bool =
         return _convert_mesh_impl(source, target, format_name, planar=planar)
 
 
-def _copy_native_msh(source: Path, target: Path) -> dict:
+def _copy_native_msh(source: Path, target: Path, *, _prepared: _PreparedExport | None = None) -> dict:
     """Keep native MSH copying independent of optional conversion libraries."""
     if source.resolve() == target.resolve():
         raise ValueError("La destination doit être différente du maillage source.")
@@ -803,16 +825,16 @@ def _copy_native_msh(source: Path, target: Path) -> dict:
         header = stream.read(256)
     if not header.startswith(b"$MeshFormat\n") and not header.startswith(b"$MeshFormat\r\n"):
         raise ValueError("En-tête Gmsh MSH absent ; copie refusée.")
-    mesh = None
-    names = {}
-    try:
-        import meshio  # noqa: F401
-        import numpy  # noqa: F401
-    except ImportError:
-        pass
-    else:
-        with _meshio_compatibility():
-            mesh, names = _read(source)
+    mesh, names = (_prepared.mesh, _prepared.names) if _prepared is not None else (None, {})
+    if _prepared is None:
+        try:
+            import meshio  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError:
+            pass
+        else:
+            with _meshio_compatibility():
+                mesh, names = _read(source)
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=".export_", suffix=".msh", dir=target.parent)
     os.close(descriptor)
@@ -834,14 +856,15 @@ def _copy_native_msh(source: Path, target: Path) -> dict:
     return {"format": "msh", "status": "ok", "file": target.name, "files": [target.name],
             **(_summary(mesh) if mesh is not None else {"nodes": None, "elements": None, "cell_counts": {}}),
             "groups": _groups(mesh) if mesh is not None else {"elements": {}, "node_sets": {}},
-            "group_name_map": names,
+            "group_name_map": dict(names),
             "warnings": [] if mesh is not None else ["Copie native exacte ; compteurs non relus car meshio ou numpy est indisponible."],
             "verification": {"byte_identical": True, "readback": mesh is not None,
                              "groups_readback": mesh is not None, "groups_byte_preserved": True,
                              "reader": "native Gmsh copy"}}
 
 
-def _convert_mesh_impl(source: Path, target: Path, format_name: str, *, planar: bool = False) -> dict:
+def _convert_mesh_impl(source: Path, target: Path, format_name: str, *, planar: bool = False,
+                       _prepared: _PreparedExport | None = None) -> dict:
     """Convert a native .msh, retaining order or raising an actionable ValueError.
 
     ``planar`` affects INP formulation only. ANSYS exports a topology-only
@@ -856,7 +879,8 @@ def _convert_mesh_impl(source: Path, target: Path, format_name: str, *, planar: 
     if target.suffix.lower() != FORMATS[format_name]["extension"]:
         raise ValueError(f"Extension attendue pour {format_name} : {FORMATS[format_name]['extension']}.")
     _check_source_quality(source)
-    mesh, names = _read(source)
+    prepared = _prepare_export(source) if _prepared is None else _prepared
+    mesh, names = prepared.mesh, prepared.names
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=".export_", suffix=target.suffix, dir=target.parent)
     os.close(descriptor)
@@ -885,7 +909,7 @@ def _convert_mesh_impl(source: Path, target: Path, format_name: str, *, planar: 
             unv = target.with_suffix(".unv")
             if any(c in unv.name for c in "'\r\n"):
                 raise ValueError("Le nom du fichier Cast3M ne peut contenir ni apostrophe ni saut de ligne.")
-            unv_result = convert_mesh(source, unv, "unv")
+            unv_result = _convert_mesh_impl(source, unv, "unv", _prepared=prepared)
             temp.write_text("* Atelier Mailleur : importer depuis le dossier contenant le fichier UNV.\n"
                             f"TAB1 = LIRE 'UNV' '{unv.name}' ;\n"
                             "MAIL1 = TAB1 . 'MAILLAGE' ;\n"
@@ -900,7 +924,7 @@ def _convert_mesh_impl(source: Path, target: Path, format_name: str, *, planar: 
     finally:
         temp.unlink(missing_ok=True)
     return {"format": format_name, "status": "ok", "file": target.name, "files": files,
-            **_summary(result_mesh), "groups": _groups(result_mesh), "group_name_map": names,
+            **_summary(result_mesh), "groups": _groups(result_mesh), "group_name_map": dict(names),
             "warnings": warnings, "verification": verification}
 
 
@@ -920,7 +944,8 @@ def export_bundle(source: Path, output_dir: Path, formats: list[str] | None = No
     _check_source_quality(source)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    mesh, names = _read(source)
+    prepared = _prepare_export(source)
+    mesh, names = prepared.mesh, prepared.names
     requested = list(default_export_formats(c.type for c in mesh.cells)) if formats is None else list(dict.fromkeys(formats))
     if not requested or any(name not in FORMATS for name in requested):
         raise ValueError("Sélection de formats vide ou inconnue.")
@@ -928,7 +953,11 @@ def export_bundle(source: Path, output_dir: Path, formats: list[str] | None = No
     for name in requested:
         target = output_dir / ("import_cast3m.dgibi" if name == "cast3m" else "mesh" + FORMATS[name]["extension"])
         try:
-            result = convert_mesh(source, target, name, planar=planar)
+            if name == "msh":
+                result = _copy_native_msh(source, target, _prepared=prepared)
+            else:
+                with _meshio_compatibility():
+                    result = _convert_mesh_impl(source, target, name, planar=planar, _prepared=prepared)
             files.update(result["files"])
         except (ValueError, OSError) as error:
             result = {"format": name, "status": "error", "error": str(error)}

@@ -18,8 +18,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 type R<T> = Result<T, String>;
 const MEMORY_SCHEMA: &str = "atelier.experience.v1";
 const ENGINE: &str = "4.15.2";
-// Revalidate cached recipes when the numerical engine changes.
-const CONTEXT_NUMERICS_VERSION: &str = env!("CARGO_PKG_VERSION");
+// Compatibility of recipe controls for this branch, independent of the package
+// version. Existing direct rc11 recipes retain their context identity, and
+// every reuse still regenerates the mesh and checks quality with this kernel.
+const CONTEXT_NUMERICS_VERSION: &str = "1.0.0-rc.11";
 const MAX_MEMORY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_EVENT_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_CONTEXTS: usize = 1000;
@@ -314,6 +316,9 @@ fn recover_journal(directory: &Path, memory: &mut Value) -> R<()> {
             .as_u64()
             .ok_or("Génération d'événement absente")?;
         if generation > memory["generation"].as_u64().unwrap_or(0) {
+            if memory["generation"].as_u64().unwrap_or(0).checked_add(1) != Some(generation) {
+                return Err("Le journal présente une rupture de générations ; historique conservé, récupération arrêtée".into());
+            }
             let rows = memory["contexts"].as_array_mut().unwrap();
             let index = if let Some(i) = rows
                 .iter()
@@ -329,11 +334,14 @@ fn recover_journal(directory: &Path, memory: &mut Value) -> R<()> {
                 rows.push(context);
                 rows.len() - 1
             };
-            if !event["context"]["last_geometry_report"].is_null() {
-                memory["contexts"][index]["last_geometry_report"] =
-                    event["context"]["last_geometry_report"].clone();
-            }
             save_observation(memory, index, event["observation"].clone())?;
+            // Restore committed metadata too (including its original timestamp),
+            // so replay of a batched index is identical to the in-memory state.
+            for (key, value) in event["context"].as_object().unwrap() {
+                if key != "observations" {
+                    memory["contexts"][index][key] = value.clone();
+                }
+            }
             memory["generation"] = json!(generation);
             memory["journal_events"] = json!(memory["journal_events"].as_u64().unwrap_or(0) + 1);
         }
@@ -378,7 +386,21 @@ fn append_event(
         size = memory["journal_position"]
             .as_u64()
             .ok_or("Position de récupération absente")?;
-        file.set_len(size).map_err(|e| format!("Reprise de la fin incomplète du journal : {e}"))?;
+        // Keep interrupted bytes as a separate forensic artifact before making
+        // the authoritative complete-event journal appendable again.
+        let mut tail = File::open(&path).map_err(|e| e.to_string())?;
+        tail.seek(SeekFrom::Start(size))
+            .map_err(|e| e.to_string())?;
+        let preserved = directory.join(format!("events.incomplete-{size}-{}.bin", now()));
+        let mut archive = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&preserved)
+            .map_err(|e| e.to_string())?;
+        std::io::copy(&mut tail, &mut archive).map_err(|e| e.to_string())?;
+        archive.sync_all().map_err(|e| e.to_string())?;
+        file.set_len(size)
+            .map_err(|e| format!("Reprise de la fin incomplète du journal : {e}"))?;
         memory
             .as_object_mut()
             .unwrap()
@@ -504,6 +526,16 @@ fn candidate(original: &Value, recipe: Value, from_memory: bool) -> R<Candidate>
     if original["mesh"]["structured"]["grading"] != recipe["mesh"]["structured"]["grading"] {
         return Err("La recette modifierait la progression structurée demandée".into());
     }
+    if original["mesh"]["structured"]["knots"] != recipe["mesh"]["structured"]["knots"] {
+        return Err(
+            "La recette modifierait les coordonnées structurées explicites demandées".into(),
+        );
+    }
+    if has_structured_knots(original)
+        && original["mesh"]["structured"]["divisions"] != recipe["mesh"]["structured"]["divisions"]
+    {
+        return Err("Les divisions d'une recette doivent rester cohérentes avec ses coordonnées structurées explicites".into());
+    }
     project["mesh"] = recipe["mesh"].clone();
     for key in ["local_sizes", "refinement_regions"] {
         if recipe[key].is_null() {
@@ -572,6 +604,12 @@ fn is_direct(project: &Value) -> bool {
     )
 }
 
+fn has_structured_knots(project: &Value) -> bool {
+    project["mesh"]["structured"]
+        .get("knots")
+        .is_some_and(|value| !value.is_null())
+}
+
 fn initial_candidates(original: &Value, remembered: Option<&Value>) -> R<VecDeque<Candidate>> {
     let mut queue = VecDeque::new();
     let mut seen = BTreeSet::new();
@@ -582,6 +620,17 @@ fn initial_candidates(original: &Value, remembered: Option<&Value>) -> R<VecDequ
             candidate(original, saved.clone(), true)?,
             false,
         )?;
+    }
+    if has_structured_knots(original) {
+        // v3 cannot describe arbitrary knot distributions. Recompute the exact
+        // grid, but do not synthesize inconsistent divisions or rank it by ML.
+        add_unique(
+            &mut queue,
+            &mut seen,
+            candidate(original, recipe(original, "direct:explicit_knots"), false)?,
+            false,
+        )?;
+        return Ok(queue);
     }
     let volume = original["mode"] == "volume";
     let has_local = ["local_sizes", "refinement_regions", "critical_zones"]
@@ -868,7 +917,11 @@ fn model_examples_and_cases(memory: &Value) -> (Vec<model::Example>, Vec<model::
         };
         let start = result.len();
         for row in context["observations"].as_array().into_iter().flatten() {
-            if row["feature_schema"] != crate::representation::SCHEMA {
+            let saved_project = json!({"mesh":row["recipe"]["mesh"]});
+            if row["feature_schema"] != crate::representation::SCHEMA
+                || has_structured_knots(&context["project"])
+                || has_structured_knots(&saved_project)
+            {
                 continue;
             }
             let Some(values) = row["features"]
@@ -934,6 +987,14 @@ fn migrate_feature_history(memory: &mut Value) -> Value {
             context["last_geometry_report"] = r.clone();
         }
         for row in context["observations"].as_array_mut().into_iter().flatten() {
+            if has_structured_knots(&original)
+                || !row["recipe"]["mesh"]["structured"]["knots"].is_null()
+            {
+                preserved += 1;
+                excluded += 1;
+                reasons.insert("Les coordonnées structurées explicites ne sont pas représentées par le schéma v3 ; observations conservées sans réétiquetage".to_string());
+                continue;
+            }
             let old_len = row["features"].as_array().map_or(0, Vec::len);
             if old_len == model::INPUTS && row["feature_schema"] == crate::representation::SCHEMA {
                 if row["feature_migration"].is_object() {
@@ -1083,7 +1144,7 @@ fn chosen_project(original: &Value, current: &Candidate) -> Value {
     chosen
 }
 
-fn copy_winner(source: &Path, destination: &Path, chosen: &Value) -> R<()> {
+fn copy_winner(source: &Path, destination: &Path, chosen: &Value, artifacts: &Value) -> R<()> {
     for name in [
         "mesh.msh",
         "mesh.state.msh",
@@ -1092,6 +1153,17 @@ fn copy_winner(source: &Path, destination: &Path, chosen: &Value) -> R<()> {
         "replay.json",
         "project.normalized.json",
     ] {
+        let flag = match name {
+            "mesh.state.msh" => Some("state"),
+            "model.brep" => Some("geometry"),
+            "preview.json" => Some("preview"),
+            "replay.json" => Some("replay"),
+            "project.normalized.json" => Some("project"),
+            _ => None,
+        };
+        if flag.is_some_and(|key| artifacts[key] == false) {
+            continue;
+        }
         let input = source.join(name);
         if input.is_file() {
             fs::copy(input, destination.join(name))
@@ -1100,7 +1172,9 @@ fn copy_winner(source: &Path, destination: &Path, chosen: &Value) -> R<()> {
             return Err(format!("Résultat gagnant incomplet : {name}"));
         }
     }
-    atomic_json(&destination.join("project.normalized.json"), chosen)?;
+    if artifacts["project"] != false {
+        atomic_json(&destination.join("project.normalized.json"), chosen)?;
+    }
     let replay_path = destination.join("replay.json");
     if replay_path.is_file() {
         let mut replay: Value =
@@ -1203,8 +1277,20 @@ pub fn learn(request: &Value) -> R<Value> {
     let dimension = if original["mode"] == "volume" { 3 } else { 2 };
     crate::backend::validate_shape_request(original, dimension, "mesh")?;
     let settings = &request["search"];
+    let mode = match settings.get("mode") {
+        Some(value) => value.as_str().ok_or("mode doit être une chaîne")?,
+        None => "search",
+    };
+    if !["search", "reuse_if_admissible"].contains(&mode) {
+        return Err("Mode de recherche inconnu : search ou reuse_if_admissible".into());
+    }
     let max_trials = integer(settings, "max_trials", 12, 1, 64)? as usize;
     let epochs = integer(settings, "epochs", 80, 1, 200)? as usize;
+    let training_min_new_examples =
+        integer(settings, "training_min_new_examples", 1, 1, 100_000)? as usize;
+    let force_training = boolean(settings, "force_training", false)?;
+    let checkpoint_every = integer(settings, "index_checkpoint_every", 16, 1, 64)? as usize;
+    let feature_supported = !has_structured_knots(original);
     let search_policy = settings["policy"].as_str().unwrap_or("sequential");
     if !["sequential", "initial_order"].contains(&search_policy) {
         return Err("Politique de recherche inconnue : sequential ou initial_order".into());
@@ -1225,7 +1311,8 @@ pub fn learn(request: &Value) -> R<Value> {
     let _lock = MemoryLock::acquire(&memory_path)?;
     let mut memory = load_memory(&memory_path)?;
     if memory["element_policy"] != "direct_quad_hex" {
-        if memory_path.join("memory.json").exists() || memory_path.join("model.json").exists()
+        if memory_path.join("memory.json").exists()
+            || memory_path.join("model.json").exists()
             || memory_path.join("events.jsonl").exists()
         {
             return Err("Cette mémoire provient d’une autre filière d’apprentissage. Choisir un nouveau dossier pour les quadrilatères et hexaèdres directs.".into());
@@ -1296,8 +1383,9 @@ pub fn learn(request: &Value) -> R<Value> {
     let mut queue = initial_candidates(original, remembered.as_ref())?;
     let model_path = memory_path.join("model.json");
     let existing_model: Option<Value> = if use_memory && model_path.is_file() {
-        let saved: Value = serde_json::from_slice(&fs::read(&model_path).map_err(|e| e.to_string())?)
-            .map_err(|e| format!("Modèle mémorisé illisible : {e}"))?;
+        let saved: Value =
+            serde_json::from_slice(&fs::read(&model_path).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("Modèle mémorisé illisible : {e}"))?;
         if saved["element_policy"] != "direct_quad_hex" {
             return Err("Le modèle de cette mémoire n’atteste pas un entraînement direct quad/hex. Choisir un nouveau dossier.".into());
         }
@@ -1336,7 +1424,7 @@ pub fn learn(request: &Value) -> R<Value> {
     // A corpus-trained model and the live replay model have separate weights.
     // Either may rank candidates, but both remain subordinate to native checks.
     let mut guidance_notes = Vec::new();
-    let corpus_model: Option<Value> = if use_memory {
+    let corpus_model: Option<Value> = if use_memory && feature_supported {
         request["corpus_model"].as_str().and_then(|path| {
             let loaded = fs::metadata(path)
                 .map_err(|e| e.to_string())
@@ -1385,6 +1473,7 @@ pub fn learn(request: &Value) -> R<Value> {
             } else {
                 existing_model
                     .as_ref()
+                    .filter(|_| feature_supported)
                     .and_then(|model| model::predict(model, &input))
                     .map(|value| {
                         local_predictions += 1;
@@ -1405,7 +1494,9 @@ pub fn learn(request: &Value) -> R<Value> {
         .into_iter()
         .map(|(_, candidate, _)| candidate)
         .collect();
-    let guidance_source = if corpus_predictions > 0 {
+    let guidance_source = if !feature_supported {
+        "exact_structured_controls_no_v3_guidance"
+    } else if corpus_predictions > 0 {
         "corpus_streaming_model"
     } else if local_predictions > 0 {
         "continuous_replay_model"
@@ -1417,10 +1508,15 @@ pub fn learn(request: &Value) -> R<Value> {
     let mut trials = Vec::new();
     let mut best: Option<(Value, PathBuf, Value, String)> = None;
     let mut memory_reused = false;
+    let mut reuse_accepted = false;
+    let mut index_checkpoints = 0usize;
     let mut adaptations = 0usize;
     let mut notes = vec!["Recherche bornée de stratégies et de tailles ; aucune optimalité globale n'est garantie".to_string(), "Les zones de fortes contraintes doivent être désignées ou provenir d'un calcul externe ; le mailleur ne résout pas la mécanique".to_string(), "memory.json indexe le dernier état de chaque recette ; events.jsonl conserve chaque essai terminé, succès et échecs, y compris les réemplois".to_string()];
     notes.extend(representation_notes);
     notes.extend(guidance_notes);
+    if !feature_supported {
+        notes.push("Coordonnées structurées explicites conservées exactement : le schéma d'apprentissage v3 ne les représente pas. Guidance neurale et apprentissage de ces observations désactivés ; le recalcul et les contrôles natifs restent actifs.".into());
+    }
     if !use_memory {
         notes.push("Mémoire utilisateur désactivée ; les essais de cette exécution sont isolés dans son dossier de diagnostic".into());
     }
@@ -1429,14 +1525,14 @@ pub fn learn(request: &Value) -> R<Value> {
             notes.push("Budget de temps atteint entre deux essais ; le traitement d'un essai est borné par le délai maximal de l'interface".into());
             break;
         }
-        let search_choice = if search_policy == "sequential" {
+        let search_choice = if search_policy == "sequential" && feature_supported {
             sequential_order(
                 &mut queue,
                 original,
                 historic_report.as_ref(),
                 &observations,
                 corpus_model.as_ref(),
-                existing_model.as_ref(),
+                existing_model.as_ref().filter(|_| feature_supported),
             )
         } else {
             json!({"policy":"initial_order","completed_observations":observations.len()})
@@ -1514,33 +1610,90 @@ pub fn learn(request: &Value) -> R<Value> {
         }
         observation["recipe"] = current.recipe;
         observation["features"] = json!(input.to_vec());
-        observation["feature_schema"] = json!(crate::representation::SCHEMA);
+        observation["feature_schema"] = if feature_supported {
+            json!(crate::representation::SCHEMA)
+        } else {
+            Value::Null
+        };
+        if !feature_supported {
+            observation["training_exclusion"] = json!("structured_knots_not_represented_by_v3");
+        }
         observation["attempts"] = json!(1);
         observation["updated_at"] = json!(now());
         save_observation(&mut memory, context_index, observation.clone())?;
         append_event(&memory_path, &mut memory, context_index, &observation)?;
-        atomic_json(&memory_path.join("memory.json"), &memory)?;
+        if index % checkpoint_every == 0 {
+            atomic_json(&memory_path.join("memory.json"), &memory)?;
+            index_checkpoints += 1;
+        }
         observations.push(SearchObservation {
             features: input,
             score: trial["score"].as_f64().unwrap_or(0.),
         });
+        reuse_accepted =
+            mode == "reuse_if_admissible" && current.from_memory && trial["accepted"] == true;
         trials.push(trial);
         // Diagnostics survive cancellation after any completed experiment.
         atomic_json(
             &output.join("experience.progress.json"),
             &json!({"context_id":context_id,"geometry_id":geometry_id,"executed_trials":trials.len(),"max_trials":max_trials,"trials":trials}),
         )?;
+        if reuse_accepted {
+            notes.push("Recette exacte mémorisée recalculée et acceptée par les contrôles natifs ; recherche arrêtée conformément au mode reuse_if_admissible".into());
+            break;
+        }
     }
+    // All completed trials are already durable in the journal. Publish one
+    // complete final index even when the batch is short or training is skipped.
+    atomic_json(&memory_path.join("memory.json"), &memory)?;
+    index_checkpoints += 1;
     let (examples, selection_cases) = model_examples_and_cases(&memory);
-    let learning = match model::update_with_selection(
+    let mut training_update =
+        json!({"trained":false,"skip_reason":"no_supported_examples","executed_epochs":0});
+    let learning = match model::update_amortized(
         existing_model.as_ref(),
         &examples,
         &selection_cases,
         epochs,
         seed,
+        training_min_new_examples,
+        force_training,
     ) {
-        Ok(mut learned) => {
-            let version = memory["model_version"].as_u64().unwrap_or(0) + 1;
+        Ok(outcome) if !outcome.trained => {
+            training_update = outcome.diagnostics;
+            outcome.model
+        }
+        Ok(outcome) => {
+            training_update = outcome.diagnostics;
+            let mut learned = outcome.model;
+            // A crash after publishing model.json but before memory.json must
+            // never overwrite an already committed model archive on resume.
+            let archived_max = fs::read_dir(memory_path.join("models"))
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .filter_map(|entry| {
+                    entry.file_name().to_str().and_then(|name| {
+                        name.strip_prefix("model-")
+                            .and_then(|name| name.strip_suffix(".json"))
+                            .and_then(|number| number.parse::<u64>().ok())
+                    })
+                })
+                .max()
+                .unwrap_or(0);
+            let version = memory["model_version"]
+                .as_u64()
+                .unwrap_or(0)
+                .max(
+                    existing_model
+                        .as_ref()
+                        .and_then(|value| value["model_version"].as_u64())
+                        .unwrap_or(0),
+                )
+                .max(archived_max)
+                .checked_add(1)
+                .ok_or("Versions de modèle épuisées")?;
             learned["element_policy"] = json!("direct_quad_hex");
             learned["model_version"] = json!(version);
             learned["updated_at"] = json!(now());
@@ -1554,20 +1707,39 @@ pub fn learn(request: &Value) -> R<Value> {
             atomic_json(&model_path, &learned)?;
             memory["model_version"] = json!(version);
             atomic_json(&memory_path.join("memory.json"), &memory)?;
+            index_checkpoints += 1;
             learned
         }
         Err(error) => {
+            training_update["skip_reason"] = json!(if examples.is_empty() {
+                "no_supported_examples"
+            } else {
+                "update_rejected"
+            });
+            training_update["error"] = json!(error);
             notes.push(format!("Mise à jour du modèle refusée ; expériences et modèle précédent conservés : {error}"));
             existing_model.unwrap_or(Value::Null)
         }
     };
     let mut experience = json!({"schema":"atelier.experience.result.v1","context_id":context_id,"geometry_id":geometry_id,"memory_reused":memory_reused,"use_memory":use_memory,"executed_trials":trials.len(),"max_trials":max_trials,"max_seconds":max_seconds,"elapsed_seconds":started.elapsed().as_secs_f64(),"accepted":best.is_some(),"history_contexts":memory["contexts"].as_array().unwrap().len(),"history_observations":observation_count(&memory),"learning":learning,"trials":trials,"notes":notes,"chosen_project":null,"chosen_recipe_id":null});
     experience["guidance_source"] = json!(guidance_source);
+    experience["search_mode"] = json!(mode);
+    experience["exact_recipe_revalidated_and_reused"] = json!(reuse_accepted);
+    experience["training_update"] = training_update;
+    experience["memory_persistence"] = json!({"journal_fsync_each_trial":true,
+        "index_checkpoint_every":checkpoint_every,"index_checkpoints":index_checkpoints,
+        "completed_trials_recovered_from_journal":true});
     experience["guidance"] = json!({"source":guidance_source,"corpus_predictions":corpus_predictions,"local_predictions":local_predictions,"memory_isolation":!use_memory,"never_bypasses_native_quality":true,"search_policy":search_policy,"sequential_surrogate_updates":if search_policy=="sequential"{observations.len()}else{0},"neural_weight_updates":"after_search","uncertainty_calibrated":false});
-    experience["representation"] = json!({"feature_schema":crate::representation::SCHEMA,"input_count":model::INPUTS,"reference":historic_report.as_ref().map(|r|r["geometry_descriptor"].clone()),"target_quality_or_connectivity_used":false});
+    experience["guidance"]["sequential_surrogate_updates"] =
+        json!(if search_policy == "sequential" && feature_supported {
+            observations.len()
+        } else {
+            0
+        });
+    experience["representation"] = json!({"feature_schema":crate::representation::SCHEMA,"input_count":model::INPUTS,"supported_controls":feature_supported,"unsupported_controls":if feature_supported {json!([])}else{json!(["mesh.structured.knots"])},"reference":historic_report.as_ref().map(|r|r["geometry_descriptor"].clone()),"target_quality_or_connectivity_used":false});
     experience["representation_migration"] = representation_migration;
     if let Some((mut report, directory, chosen, recipe_id)) = best {
-        copy_winner(&directory, &output, &chosen)?;
+        copy_winner(&directory, &output, &chosen, &request["artifacts"])?;
         experience["chosen_project"] = chosen;
         experience["chosen_recipe_id"] = json!(recipe_id);
         report["operation"] = json!("learn");
@@ -1754,6 +1926,89 @@ mod tests {
     }
 
     #[test]
+    fn metadata_only_repetitions_do_not_change_the_effective_training_dataset() {
+        let mut memory = json!({"contexts":[{"geometry_id":"one","project":project(),"observations":[]}],"generation":0});
+        let mut row = json!({"recipe_id":"one","accepted":false,"attempts":1,"score":0.3,
+            "features":vec![0.25;model::INPUTS],"feature_schema":crate::representation::SCHEMA,
+            "updated_at":1,"quality":{"poor_count":20},"seconds":3.});
+        save_observation(&mut memory, 0, row.clone()).unwrap();
+        let (examples, cases) = model_examples_and_cases(&memory);
+        let first = model::update_with_selection(None, &examples, &cases, 10, 42).unwrap();
+        row["updated_at"] = json!(91234);
+        row["quality"] = json!({"poor_count":20,"tags":[4,8],"diagnostic":"new metadata"});
+        row["seconds"] = json!(0.1);
+        save_observation(&mut memory, 0, row).unwrap();
+        let (examples, cases) = model_examples_and_cases(&memory);
+        let repeated =
+            model::update_amortized(Some(&first), &examples, &cases, 100, 18, 1, false).unwrap();
+        assert!(!repeated.trained);
+        assert_eq!(repeated.model, first);
+        assert_eq!(memory["contexts"][0]["observations"][0]["attempts"], 2);
+    }
+
+    #[test]
+    fn explicit_knots_remain_exact_and_are_excluded_from_unsupported_v3_training() {
+        let mut p = project();
+        p["mesh"]["element_shape"] = json!("quadrilateral");
+        p["mesh"]["structured"] =
+            json!({"divisions":[2,2,1],"knots":[[0.,0.1,1.],[0.,0.8,1.],[0.,1.]]});
+        let mut actions = initial_candidates(&p, None).unwrap();
+        assert_eq!(actions.len(), 1);
+        let saved = actions.pop_front().unwrap();
+        assert_eq!(saved.project["mesh"], p["mesh"]);
+        let mut bad = saved.recipe.clone();
+        bad["mesh"]["structured"]["divisions"] = json!([3, 2, 1]);
+        assert!(candidate(&p, bad, true).is_err());
+        let mut memory = json!({"contexts":[{"geometry_id":"knots","project":p,"observations":[{
+            "recipe":saved.recipe,"features":vec![0.;128],"feature_schema":crate::representation::SCHEMA,"score":0.8}]}]});
+        let migration = migrate_feature_history(&mut memory);
+        assert_eq!(migration["legacy_examples_excluded_from_new_training"], 1);
+        assert!(model_examples(&memory).is_empty());
+        assert_eq!(
+            memory["contexts"][0]["observations"][0]["recipe"]["mesh"],
+            p["mesh"]
+        );
+    }
+
+    #[test]
+    fn journal_recovers_a_whole_uncheckpointed_batch_without_metadata_or_attempt_loss() {
+        let directory = std::env::temp_dir().join(format!(
+            "mailleur-batch-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let mut memory = json!({"schema":MEMORY_SCHEMA,"generation":0,"contexts":[{
+            "context_id":"context","geometry_id":"geometry","project":project(),"observations":[],"updated_at":1}]});
+        atomic_json(&directory.join("memory.json"), &memory).unwrap();
+        for index in 0..19 {
+            let row = json!({"recipe_id":format!("recipe-{}",index%3),"accepted":false,"attempts":1,
+                "score":0.,"updated_at":index,"error":"preserved"});
+            save_observation(&mut memory, 0, row.clone()).unwrap();
+            memory["contexts"][0]["updated_at"] = json!(100 + index);
+            append_event(&directory, &mut memory, 0, &row).unwrap();
+            if index == 15 {
+                atomic_json(&directory.join("memory.json"), &memory).unwrap();
+            }
+        }
+        let recovered = load_memory(&directory).unwrap();
+        assert_eq!(recovered, memory);
+        atomic_json(&directory.join("memory.json"), &recovered).unwrap();
+        assert_eq!(load_memory(&directory).unwrap(), memory);
+        assert_eq!(
+            fs::read_to_string(directory.join("events.jsonl"))
+                .unwrap()
+                .lines()
+                .count(),
+            19
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn journal_recovers_after_index_interruption_and_incomplete_tail() {
         let directory = std::env::temp_dir().join(format!(
             "mailleur-journal-{}-{}",
@@ -1809,6 +2064,48 @@ mod tests {
         assert!(repeated_log.starts_with(&log));
         assert_eq!(repeated_log.lines().count(), 4);
         drop(lock);
+        let archives: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("events.incomplete-")
+            })
+            .collect();
+        assert_eq!(archives.len(), 1);
+        assert_eq!(fs::read(archives[0].path()).unwrap(), [b'{', b'"', 0xc3]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn missing_complete_journal_generation_stops_recovery_without_overwriting_history() {
+        let directory = std::env::temp_dir().join(format!(
+            "mailleur-gap-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let memory = json!({"schema":MEMORY_SCHEMA,"generation":0,"contexts":[]});
+        atomic_json(&directory.join("memory.json"), &memory).unwrap();
+        let event = json!({"schema":"atelier.experience.event.v1","generation":2,
+            "context":{"context_id":"missing-first","observations":[]},
+            "observation":{"recipe_id":"two","accepted":false,"score":0.}});
+        let data = format!("{}\n", serde_json::to_string(&event).unwrap());
+        fs::write(directory.join("events.jsonl"), &data).unwrap();
+        let before = fs::read(directory.join("memory.json")).unwrap();
+        assert!(load_memory(&directory)
+            .unwrap_err()
+            .contains("rupture de générations"));
+        assert_eq!(fs::read(directory.join("memory.json")).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(directory.join("events.jsonl")).unwrap(),
+            data
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 

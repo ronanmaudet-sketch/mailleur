@@ -237,6 +237,7 @@ fn install_direct_mesh(
     extent: f64,
     extrusion: Option<&crate::step_extrusion::Extrusion>,
 ) -> R<Value> {
+    let logical_started = Instant::now();
     let mut generated = match extrusion {
         Some(domain) => {
             let mut mesh = crate::direct_cells::generate_on_domain(project, factor, Some(domain))?;
@@ -252,6 +253,8 @@ fn install_direct_mesh(
         }
         None => crate::direct_cells::generate(project, factor)?,
     };
+    let logical_seconds = logical_started.elapsed().as_secs_f64();
+    let classification_started = Instant::now();
     if generated.points.is_empty() || generated.points.iter().flatten().any(|x| !x.is_finite()) {
         return Err("Le générateur direct n'a pas produit de nœuds finis".into());
     }
@@ -432,6 +435,7 @@ fn install_direct_mesh(
         next_element += count;
     }
     api.mesh_reclassify_nodes()?;
+    generated.metadata["timings"] = json!({"logical_generation_seconds":logical_seconds,"classification_seconds":classification_started.elapsed().as_secs_f64()});
     Ok(generated.metadata)
 }
 
@@ -467,6 +471,42 @@ fn vec3(v: Option<&Value>, default: [f64; 3], label: &str) -> R<[f64; 3]> {
         number(a.get(1), 0., label, false)?,
         number(a.get(2), 0., label, false)?,
     ])
+}
+
+/// Native plates and polygons are constructed exactly in z=0. Uniform scale
+/// and translation do not change their plane normal. Check that normal after
+/// rotation instead of OCC's padded bounding box: its artificial z thickness
+/// scales as well and is not evidence of a spatial surface. Keep the existing
+/// geometric check for imported or healed CAD, whose construction is unknown.
+fn analytic_planar_xy_parallel(project: &Value) -> R<Option<bool>> {
+    if !matches!(
+        project["geometry"]["kind"].as_str(),
+        Some("plate" | "polygon")
+    ) || flag(&project["repair"], "enabled", false)?
+    {
+        return Ok(None);
+    }
+    let transform = &project["geometry"]["transform"];
+    let angle = n(transform, "rotation_degrees", 0., false)?.to_radians();
+    if angle == 0. {
+        return Ok(Some(true));
+    }
+    let axis = vec3(
+        transform.get("rotation_axis"),
+        [0., 0., 1.],
+        "Axe de rotation",
+    )?;
+    let norm = axis[0].hypot(axis[1]).hypot(axis[2]);
+    if !norm.is_finite() || norm == 0. {
+        return Err("Axe de rotation nul ou hors plage".into());
+    }
+    let [x, y, z] = axis.map(|v| v / norm);
+    let (sin, cos) = angle.sin_cos();
+    // Rodrigues applied to [0,0,1]; the sign of the resulting z normal may
+    // reverse (e.g. a half-turn around X) without leaving an XY-parallel plane.
+    let nx = y * sin + x * z * (1. - cos);
+    let ny = -x * sin + y * z * (1. - cos);
+    Ok(Some(nx.hypot(ny) <= 64. * f64::EPSILON))
 }
 /// Ball fields provide a local scalar size with a transition of radius/4.
 fn refinement_fields(api: &Gmsh, project: &Value, factor: f64, global_size: f64) -> R<Vec<f64>> {
@@ -1212,7 +1252,9 @@ fn mesh_data(
     project: &Value,
     factor: f64,
     build_preview: bool,
-) -> R<(Value, Value, usize, Value)> {
+) -> R<(Value, Value, usize, Value, Value)> {
+    let data_started = Instant::now();
+    let mut preview_seconds = 0.;
     let (node_tags, points) = api.nodes()?;
     let map = crate::quality::NodeIndex::new(&node_tags)?;
     if points.is_empty() {
@@ -1263,6 +1305,7 @@ fn mesh_data(
                     }
                 };
                 if build_preview {
+                    let preview_started = Instant::now();
                     let mut rows = Vec::with_capacity(b.tags.len());
                     for row in b.nodes.chunks_exact(b.num_nodes) {
                         rows.push(
@@ -1276,6 +1319,7 @@ fn mesh_data(
                         );
                     }
                     cells.push(json!({"type":kind,"data":rows,"order":b.order,"entity":entity,"entity_tag":entity,"dimension":dim,"element_tags":b.tags}));
+                    preview_seconds += preview_started.elapsed().as_secs_f64();
                 } else if b.dim != dimension {
                     // Top-dimensional connectivity is checked exhaustively by
                     // quality::assess below. Preserve the lower-dimensional
@@ -1303,11 +1347,16 @@ fn mesh_data(
             top_tags.len()
         ));
     }
+    let quality_started = Instant::now();
     let q = api.element_qualities(&top_tags, "minSICN")?;
+    let min_sicn_seconds = quality_started.elapsed().as_secs_f64();
+    let jac_started = Instant::now();
     let jac = api.element_qualities(&top_tags, "minDetJac")?;
+    let min_det_jac_seconds = jac_started.elapsed().as_secs_f64();
     if q.is_empty() || q.iter().chain(&jac).any(|x| !x.is_finite() || *x <= 0.) {
         return Err("Éléments inversés ou dégénérés détectés ; résultat non exporté".into());
     }
+    let assess_started = Instant::now();
     let quality = crate::quality::assess(
         api,
         project,
@@ -1320,6 +1369,14 @@ fn mesh_data(
         &jac,
         &top_blocks,
     )?;
+    let assess_seconds = assess_started.elapsed().as_secs_f64();
+    let connectivity_seconds = (data_started.elapsed().as_secs_f64()
+        - preview_seconds
+        - min_sicn_seconds
+        - min_det_jac_seconds
+        - assess_seconds)
+        .max(0.);
+    let timing = |preview_seconds| json!({"connectivity_seconds":connectivity_seconds,"min_sicn_seconds":min_sicn_seconds,"min_det_jac_seconds":min_det_jac_seconds,"assessment_seconds":assess_seconds,"preview_seconds":preview_seconds});
     if !build_preview {
         // Internal metadata only: this value is never persisted as a display
         // preview. The complete normal-mode preview schema stays unchanged.
@@ -1328,8 +1385,10 @@ fn mesh_data(
             json!({"point_count":points.len()}),
             top_tags.len(),
             json!(counts),
+            timing(preview_seconds),
         ));
     }
+    let preview_started = Instant::now();
     let mut triangles = Vec::new();
     let mut face_tags = Vec::new();
     let mut all_faces = 0usize;
@@ -1364,7 +1423,14 @@ fn mesh_data(
     preview["cells"] = Value::Array(cells);
     preview["surface_triangles"] = Value::Array(triangles);
     preview["face_tags"] = Value::Array(face_tags);
-    Ok((quality, preview, top_tags.len(), json!(counts)))
+    preview_seconds += preview_started.elapsed().as_secs_f64();
+    Ok((
+        quality,
+        preview,
+        top_tags.len(),
+        json!(counts),
+        timing(preview_seconds),
+    ))
 }
 
 fn constraint_fields(api: &Gmsh, p: &Value, factor: f64, global_size: f64) -> R<()> {
@@ -1653,12 +1719,48 @@ fn replay_generate(
     }
     Ok(())
 }
+#[derive(Clone, Copy)]
+struct ArtifactPolicy {
+    preview: bool,
+    replay: bool,
+    state: bool,
+    geometry: bool,
+    project: bool,
+}
+impl ArtifactPolicy {
+    fn parse(request: &Value, report_only: bool) -> R<Self> {
+        let raw = request.get("artifacts").unwrap_or(&Value::Null);
+        if !raw.is_null() && !raw.is_object() {
+            return Err("artifacts doit être un objet".into());
+        }
+        if let Some(map) = raw.as_object() {
+            for key in map.keys() {
+                if !["preview", "replay", "state", "geometry", "project"].contains(&key.as_str()) {
+                    return Err(format!("Artefact optionnel inconnu : {key}"));
+                }
+            }
+        }
+        Ok(Self {
+            preview: !report_only && flag(raw, "preview", true)?,
+            replay: !report_only && flag(raw, "replay", true)?,
+            state: !report_only && flag(raw, "state", true)?,
+            geometry: !report_only && flag(raw, "geometry", true)?,
+            project: !report_only && flag(raw, "project", true)?,
+        })
+    }
+    fn json(self) -> Value {
+        json!({"preview":self.preview,"replay":self.replay,"state":self.state,"geometry":self.geometry,"project":self.project})
+    }
+}
+
 /// Execute a complete isolated native operation and persist its reviewable result.
 pub fn run(request: &Value) -> R<Value> {
     let started = Instant::now();
     let project = request.get("project").ok_or("Projet absent")?;
     let operation = request["operation"].as_str().unwrap_or("mesh");
     let report_only = flag(request, "report_only", false)?;
+    let artifacts = ArtifactPolicy::parse(request, report_only)?;
+    let mut artifact_write_seconds = 0.;
     if report_only && !["mesh", "inspect"].contains(&operation) {
         return Err(
             "Le mode sans artefacts est réservé aux évaluations de maillage et de géométrie".into(),
@@ -1856,6 +1958,7 @@ pub fn run(request: &Value) -> R<Value> {
             old_reference = Some(top_snapshot(&old_api, dimension, &unselected)?);
         }
     }
+    let cad_started = Instant::now();
     let api = Gmsh::new(&library)?;
     api.set_number("General.Terminal", 0.)?;
     api.set_number("General.NumThreads", threads as f64)?;
@@ -1965,6 +2068,7 @@ pub fn run(request: &Value) -> R<Value> {
     }
     repair_report["before_entities"] = before;
     repair_report["after_entities"] = counts(&api)?;
+    let cad_seconds = cad_started.elapsed().as_secs_f64();
     let all_top = api.entities(dimension)?;
     if all_top.is_empty() {
         return Err(if requested_dim==3{"Aucun volume fermé détecté : coudre une enveloppe fermée avec make_solids, ou choisir le mode coque"}else{"Aucune surface détectée"}.into());
@@ -1974,7 +2078,13 @@ pub fn run(request: &Value) -> R<Value> {
         return Err("Étendue géométrique invalide".into());
     }
     let extent = (0..3).map(|i| bbox[i + 3] - bbox[i]).fold(0., f64::max);
-    if mode == "planar" && bbox[5] - bbox[2] > (extent * 1e-6).max(2.1e-7) {
+    let xy_parallel = if mode == "planar" {
+        analytic_planar_xy_parallel(project)?
+            .unwrap_or(bbox[5] - bbox[2] <= (extent * 1e-6).max(2.1e-7))
+    } else {
+        true
+    };
+    if !xy_parallel {
         return Err(
             "Le mode 2D exige une pièce plane XY ; choisir coque pour une surface spatiale".into(),
         );
@@ -2284,8 +2394,10 @@ pub fn run(request: &Value) -> R<Value> {
         }
     }
     let geometry_seconds = started.elapsed().as_secs_f64();
-    if is_cad && !report_only {
+    if is_cad && artifacts.geometry {
+        let write_started = Instant::now();
         api.write(&output.join("model.brep"))?;
+        artifact_write_seconds += write_started.elapsed().as_secs_f64();
     }
     let mesh_started = Instant::now();
     let generation_metadata = if direct_generation {
@@ -2352,13 +2464,13 @@ pub fn run(request: &Value) -> R<Value> {
     } else {
         project
     };
-    let (mut quality, preview, elements, cell_counts) = mesh_data(
+    let (mut quality, preview, elements, cell_counts, data_timings) = mesh_data(
         &api,
         dimension,
         max_elements,
         quality_project,
         factor,
-        !report_only,
+        artifacts.preview,
     )?;
     quality["diagnostic_only"] = json!(operation == "inspect");
     let mut correspondences = Vec::new();
@@ -2387,7 +2499,25 @@ pub fn run(request: &Value) -> R<Value> {
     }
     let free = api.boundary(&api.entities(2)?, true, false, false)?.len();
     let mut report = json!({"schema":"atelier.report.v1","project_name":project["name"].as_str().unwrap_or("Nouvelle pièce"),"mode":mode,"operation":operation,"display_only":operation=="inspect","dimension":dimension,"requested_dimension":requested_dim,"nodes":preview["point_count"].as_u64().unwrap_or_else(||preview["points"].as_array().map_or(0,Vec::len) as u64),"elements":elements,"cell_counts":cell_counts,"quality":quality,"entity_catalog":catalog,"units":{"input":input_unit,"internal":"m","input_to_internal":factor},"geometry_diagnostics":{"entity_counts":counts(&api)?,"free_boundary_curves":free,"bounds":[bbox[..3].to_vec(),bbox[3..].to_vec()],"intersection_check":"not_exhaustive","source_format":source.as_ref().and_then(|p|p.extension()).and_then(|s|s.to_str())},"repair":repair_report,"groups":groups,"warnings":warnings,"selection":{"scope":scope,"dimension":dimension,"tags":selected.iter().map(|(_,t)|*t).collect::<Vec<_>>()},"correspondences":correspondences,"remesh":if operation=="remesh"{json!({"requested_tags":selected.iter().map(|(_,t)|*t).collect::<Vec<_>>(),"preserved_entities":unselected,"unselected_elements_unchanged":true,"boundary_policy":"existing_boundary_mesh_locked","strategy":"replay_then_local","replay_seconds":replay_seconds,"replayed_local_steps":recipe["steps"].as_array().map_or(0,Vec::len),"coordinate_tolerance_relative":64.*f64::EPSILON})}else{Value::Null},"backend":{"name":"Rust / Gmsh / OpenCASCADE","language":"Rust","gmsh_version":"4.15.2","python_numerical_backend":false},"algorithms":{"surface":algo2,"volume":if dimension==3{Some(algo3)}else{None}},"preflight":{"estimated_elements":estimate,"estimate_kind":"indicative_not_a_memory_bound"},"mesh_settings":mesh,"timings":{"geometry_seconds":geometry_seconds,"generation_seconds":generation_seconds,"validation_seconds":validation_started.elapsed().as_secs_f64(),"total_seconds":started.elapsed().as_secs_f64()},"limitations":["Réparation arbitraire des défauts et intersections non garantie","Remaillage local par entité géométrique, pas par sous-ensemble arbitraire de cellules","La validation du fichier ne remplace pas les contrôles du solveur"]});
+    let metrics_started = Instant::now();
+    if artifacts.preview {
+        report["rust_metrics"] = crate::metrics::analyze_preview(&preview)?;
+    }
+    report["timings"]["preview_metrics_seconds"] = json!(if artifacts.preview {
+        metrics_started.elapsed().as_secs_f64()
+    } else {
+        0.
+    });
     report["generation"] = generation_metadata;
+    report["timings"]["cad_seconds"] = json!(cad_seconds);
+    report["timings"]["mesh_data"] = data_timings.clone();
+    report["timings"]["preview_seconds"] = data_timings["preview_seconds"].clone();
+    report["timings"]["logical_generation_seconds"] =
+        report["generation"]["timings"]["logical_generation_seconds"].clone();
+    report["timings"]["classification_seconds"] =
+        report["generation"]["timings"]["classification_seconds"].clone();
+    report["session"] = json!({"persistent_runtime":crate::gmsh::persistent_enabled(),"cad_reused":false,"geometry_policy":"rebuild_each_operation","options_policy":"restore_defaults_each_context"});
+    report["artifact_policy"] = artifacts.json();
     if direct_generation {
         report["generation"]["method"] = json!("rust_direct_structured");
         report["generation"]["requested_element_shape"] = json!(element_shape);
@@ -2425,7 +2555,8 @@ pub fn run(request: &Value) -> R<Value> {
             "Maillage d'essai non admissible : les critères de qualité ne sont pas satisfaits"
         ));
     }
-    if !report_only {
+    let write_started = Instant::now();
+    if artifacts.state {
         api.set_number("Mesh.SaveParametric", 1.)?;
         api.write(&output.join("mesh.state.msh"))?;
         api.set_number("Mesh.SaveParametric", 0.)?;
@@ -2449,6 +2580,8 @@ pub fn run(request: &Value) -> R<Value> {
         .collect::<Vec<_>>());
     report["artifacts_written"] = json!(!report_only);
     if report_only {
+        report["timings"]["artifact_write_seconds"] = json!(artifact_write_seconds);
+        report["timings"]["total_seconds"] = json!(started.elapsed().as_secs_f64());
         return Ok(report);
     }
     if operation == "remesh" {
@@ -2457,11 +2590,23 @@ pub fn run(request: &Value) -> R<Value> {
             .ok_or("Historique invalide")?
             .push(project.clone());
     }
-    write_json(&output.join("replay.json"), &recipe)?;
+    if artifacts.replay {
+        write_json(&output.join("replay.json"), &recipe)?;
+    }
     api.write(&output.join("mesh.msh"))?;
-    write_json(&output.join("preview.json"), &preview)?;
+    if artifacts.preview {
+        write_json(&output.join("preview.json"), &preview)?;
+    }
+    if artifacts.project {
+        write_json(&output.join("project.normalized.json"), project)?;
+    }
     write_json(&output.join("report.json"), &report)?;
-    write_json(&output.join("project.normalized.json"), project)?;
+    artifact_write_seconds += write_started.elapsed().as_secs_f64();
+    report["timings"]["artifact_write_seconds"] = json!(artifact_write_seconds);
+    report["timings"]["total_seconds"] = json!(started.elapsed().as_secs_f64());
+    report["timings"]["scope"] =
+        json!("through_native_artifact_writes_excluding_final_timing_record");
+    write_json(&output.join("report.json"), &report)?;
     Ok(report)
 }
 

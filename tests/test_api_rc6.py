@@ -36,11 +36,14 @@ def feedback(iteration, *, converged=False):
 class FixtureSession:
     """No numerical work: deterministic file/transport fixture."""
 
-    def __init__(self, workspace, timeout=300, *, load_preview=True):
+    def __init__(self, workspace, timeout=300, **options):
         self.workspace, self.timeout = Path(workspace), timeout
         self.calls, self.protocol = [], []
         self.cancelled = False
         self.responses = []
+
+    def close(self):
+        self.cancel()
 
     def cancel(self):
         self.cancelled = True
@@ -273,7 +276,7 @@ class NativeApiIntegration(unittest.TestCase):
         self.assertTrue(result["converged"])
         self.assertEqual(result["solver_evaluations"], 2)
         self.assertGreater(seen[1], seen[0])
-        self.assertEqual(result["iterations"][0]["plan"]["strategy"], "global_structured_refinement")
+        self.assertEqual(result["iterations"][0]["plan"]["strategy"], "targeted_tensor_plane_refinement")
 
     def test_native_plan_rejects_a_stale_mesh_identity(self):
         mesh = self.client.generate(project())

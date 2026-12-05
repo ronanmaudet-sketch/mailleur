@@ -142,10 +142,14 @@ class MeshingClient:
 
     api_version = API_VERSION
 
-    def __init__(self, workspace: Path | str, *, timeout=300):
+    def __init__(self, workspace: Path | str, *, timeout=300, persistent=True, artifacts=None):
         self.workspace = Path(workspace).expanduser().resolve()
         self.timeout = _positive_seconds(timeout, "timeout")
-        self._session = NativeSession(self.workspace, timeout=self.timeout, load_preview=False)
+        policy = {"preview": False, "geometry": False, "project": False}
+        if artifacts is not None:
+            policy.update(NativeSession._artifact_policy(artifacts))
+        self._session = NativeSession(self.workspace, timeout=self.timeout, persistent=persistent,
+                                      artifacts=policy, load_preview=False)
         self._cancelled = threading.Event()
         self._lock = threading.RLock()
         self._deadline = None
@@ -154,7 +158,11 @@ class MeshingClient:
         return self
 
     def __exit__(self, *_):
-        self.cancel()
+        self.close()
+
+    def close(self):
+        self._cancelled.set()
+        self._session.close()
 
     def cancel(self):
         self._cancelled.set()
@@ -171,6 +179,7 @@ class MeshingClient:
             raise TimeoutError("Budget de temps de la boucle d'adaptation atteint")
 
     def _invoke(self, function, *args, **kwargs):
+        started = time.monotonic()
         self._check_budget()
         previous = self._session.timeout
         try:
@@ -180,6 +189,12 @@ class MeshingClient:
             self._session.timeout = min(self.timeout, remaining)
             result = function(*args, **kwargs)
             self._check_budget()
+            if isinstance(result, dict):
+                report = result.get("report", result)
+                report.setdefault("timings", {})["api_call_seconds"] = time.monotonic() - started
+                report["timings"]["api_scope"] = "native_call_and_python_io_excluding_final_timing_record"
+                if "directory" in result and isinstance(result.get("report"), dict):
+                    write_json(Path(result["directory"]) / "report.json", report)
             return result
         finally:
             self._session.timeout = previous

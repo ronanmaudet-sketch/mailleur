@@ -1,12 +1,12 @@
 # Essayer un maillage hexaédrique dans Cast3M
 
-Le cas d’essai est un prisme pentagonal dont le sommet est décalé par rapport à la base. Mailleur rc11 découpe sa section en **5 blocs** et construit **60 hexaèdres à 20 nœuds**. Les blocs se raccordent par des nœuds partagés. Le maillage complet contient **417 nœuds**.
+Le cas d’essai est un prisme pentagonal dont le sommet est décalé par rapport à la base. Mailleur rc12 découpe sa section en **5 blocs** et construit **60 hexaèdres à 20 nœuds**. Les blocs se raccordent par des nœuds partagés. Le maillage complet contient **417 nœuds**.
 
 ![Même prisme vu sous le même angle, géométrie STEP à gauche et maillage quadratique à droite](step-vers-hexaedres.png)
 
 ## Ouvrir le maillage fourni
 
-Ce premier essai demande seulement une installation de Cast3M. Extraire le [petit ZIP d’essai](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-essai-Cast3M.zip) et ouvrir un terminal dans le dossier où se trouvent `mesh.unv` et `verifier.dgibi`. Avec le téléchargement complet de Mailleur, ces deux fichiers se trouvent dans `atelier_mailleur/docs/essai_cast3m`. Depuis le dossier des deux fichiers, exécuter la commande suivante.
+Ce premier essai demande seulement une installation de Cast3M. Extraire le [petit ZIP d’essai](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc12/Mailleur-1.0.0-rc12-essai-Cast3M.zip) et ouvrir un terminal dans le dossier où se trouvent `mesh.unv` et `verifier.dgibi`. Avec le téléchargement complet de Mailleur, ces deux fichiers se trouvent dans `atelier_mailleur/docs/essai_cast3m`. Depuis le dossier des deux fichiers, exécuter la commande suivante.
 
 ```sh
 castem26 verifier.dgibi
@@ -27,7 +27,7 @@ Les 100 quadrilatères à huit nœuds décrivent la frontière du solide. Les co
 
 ## Refaire le maillage depuis la pièce STEP
 
-Installer Mailleur rc11 et activer son environnement Python. Depuis la racine du projet, cette commande charge la pièce, génère les cellules et écrit les fichiers MSH et Cast3M dans `output/pentagone/exports`. [Installation](../../README.md#installation-et-lancement) · [Pièce STEP](../../examples/extrusion_pentagonale.step) · [Réglages de la pièce](../../examples/extrusion_pentagonale.json)
+Installer Mailleur rc12 et activer son environnement Python. Depuis la racine du projet, cette commande charge la pièce, génère les cellules et écrit les fichiers MSH et Cast3M dans `output/pentagone/exports`. [Installation](../../README.md#installation-et-lancement) · [Pièce STEP](../../examples/extrusion_pentagonale.step) · [Réglages de la pièce](../../examples/extrusion_pentagonale.json)
 
 ```sh
 python -m atelier mesh examples/extrusion_pentagonale.json --source examples/extrusion_pentagonale.step -o output/pentagone --formats msh,cast3m

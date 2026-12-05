@@ -5,8 +5,11 @@
 //! A context is deliberately neither Send nor Sync: Gmsh owns global state.
 
 use libloading::{Library, Symbol};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::marker::PhantomData;
+use std::ops::Deref;
 use std::path::Path;
 use std::ptr;
 use std::rc::Rc;
@@ -26,16 +29,57 @@ pub struct ElementBlock {
     pub num_primary: usize,
 }
 
+struct Runtime {
+    library: Library,
+    initialized: Cell<bool>,
+    symbols: RefCell<HashMap<&'static [u8], *mut c_void>>,
+    element_properties: RefCell<HashMap<i32, (String, i32, i32, usize, usize)>>,
+}
+impl Deref for Runtime {
+    type Target = Library;
+    fn deref(&self) -> &Library {
+        &self.library
+    }
+}
+impl Runtime {
+    fn symbol(&self, name: &'static [u8]) -> Result<*mut c_void, String> {
+        if let Some(pointer) = self.symbols.borrow().get(name) {
+            return Ok(*pointer);
+        }
+        let symbol: Symbol<*mut c_void> = unsafe { self.library.get(name) }
+            .map_err(|error| format!("Symbole Gmsh indisponible : {error}"))?;
+        let pointer = *symbol;
+        self.symbols.borrow_mut().insert(name, pointer);
+        Ok(pointer)
+    }
+}
+thread_local! {
+    static PERSISTENT: Cell<bool> = const { Cell::new(false) };
+    static RUNTIME: RefCell<Option<(String, Rc<Runtime>)>> = const { RefCell::new(None) };
+}
+/// Worker-only: retain initialized Gmsh and immutable ABI/type caches. Geometry
+/// is deliberately rebuilt; no model, field or option crosses operation bounds.
+pub fn set_persistent(enabled: bool) {
+    PERSISTENT.with(|flag| flag.set(enabled));
+    if !enabled {
+        RUNTIME.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+pub fn persistent_enabled() -> bool {
+    PERSISTENT.with(Cell::get)
+}
+
 pub struct Gmsh {
-    lib: Library,
-    initialized: bool,
+    lib: Rc<Runtime>,
     _not_thread_safe: PhantomData<Rc<()>>,
 }
 
 macro_rules! invoke {
     ($self:ident, $name:literal, $signature:ty $(, $argument:expr)* $(,)?) => {{
-        let function: Symbol<$signature> = unsafe { $self.lib.get(concat!($name, "\0").as_bytes()) }
-            .map_err(|error| format!("Symbole Gmsh {} indisponible : {error}", $name))?;
+        let pointer = $self.lib.symbol(concat!($name, "\0").as_bytes())?;
+        let function: $signature = unsafe { std::mem::transmute(pointer) };
         unsafe { function($($argument),*) }
     }};
 }
@@ -67,6 +111,42 @@ fn paired(values: Vec<i32>) -> Result<Vec<DimTag>, String> {
 
 impl Gmsh {
     pub fn new(library_path: &str) -> Result<Self, String> {
+        if persistent_enabled() {
+            let cached = RUNTIME.with(|slot| {
+                let mut slot = slot.borrow_mut();
+                if slot.as_ref().is_some_and(|(path, _)| path != library_path) {
+                    slot.take();
+                }
+                slot.as_ref().map(|(_, runtime)| Rc::clone(runtime))
+            });
+            if let Some(lib) = cached {
+                if Rc::strong_count(&lib) != 2 {
+                    return Err("Un contexte Gmsh est déjà utilisé dans ce processus".into());
+                }
+                let context = Self {
+                    lib,
+                    _not_thread_safe: PhantomData,
+                };
+                let mut ierr = 0;
+                invoke!(
+                    context,
+                    "gmshClear",
+                    unsafe extern "C" fn(*mut c_int),
+                    &mut ierr
+                );
+                context.check(ierr)?;
+                invoke!(
+                    context,
+                    "gmshOptionRestoreDefaults",
+                    unsafe extern "C" fn(*mut c_int),
+                    &mut ierr
+                );
+                context.check(ierr)?;
+                context.set_number("General.Terminal", 0.)?;
+                context.set_number("General.AbortOnError", 2.)?;
+                return Ok(context);
+            }
+        }
         // The caller supplies the installed, official native library path.
         let lib = unsafe { Library::new(library_path) }
             .map_err(|error| format!("Chargement du moteur natif impossible : {error}"))?;
@@ -82,9 +162,13 @@ impl Gmsh {
             })?;
             Library::from(library)
         };
-        let mut context = Self {
-            lib,
-            initialized: false,
+        let context = Self {
+            lib: Rc::new(Runtime {
+                library: lib,
+                initialized: Cell::new(false),
+                symbols: RefCell::new(HashMap::new()),
+                element_properties: RefCell::new(HashMap::new()),
+            }),
             _not_thread_safe: PhantomData,
         };
         let mut ierr = 0;
@@ -109,7 +193,7 @@ impl Gmsh {
             &mut ierr
         );
         context.check(ierr)?;
-        context.initialized = true;
+        context.lib.initialized.set(true);
         context.set_number("General.Terminal", 0.0)?;
         context.set_number("General.AbortOnError", 2.0)?;
         let version = context.get_string("General.Version")?;
@@ -117,6 +201,11 @@ impl Gmsh {
             return Err(format!(
                 "API Gmsh 4.15 attendue ; bibliothèque chargée : {version}"
             ));
+        }
+        if persistent_enabled() {
+            RUNTIME.with(|slot| {
+                *slot.borrow_mut() = Some((library_path.to_owned(), Rc::clone(&context.lib)))
+            });
         }
         Ok(context)
     }
@@ -1511,44 +1600,62 @@ impl Gmsh {
         }
         let mut result = Vec::with_capacity(types.len());
         for ((element_type, tags), nodes) in types.into_iter().zip(tags).zip(nodes) {
-            let mut name = ptr::null_mut();
-            let mut dim = 0;
-            let mut order = 0;
-            let mut num_nodes = 0;
-            let mut num_primary = 0;
-            let mut local_coords = ptr::null_mut();
-            let mut coord_count = 0;
-            let mut ierr = 0;
-            invoke!(
-                self,
-                "gmshModelMeshGetElementProperties",
-                unsafe extern "C" fn(
-                    c_int,
-                    *mut *mut c_char,
-                    *mut c_int,
-                    *mut c_int,
-                    *mut c_int,
-                    *mut *mut f64,
-                    *mut usize,
-                    *mut c_int,
-                    *mut c_int,
-                ),
-                element_type,
-                &mut name,
-                &mut dim,
-                &mut order,
-                &mut num_nodes,
-                &mut local_coords,
-                &mut coord_count,
-                &mut num_primary,
-                &mut ierr
-            );
-            let name = self.take_text(name);
-            let local_coords = self.take(local_coords, coord_count);
-            self.check(ierr)?;
-            local_coords?;
-            if num_nodes <= 0 || num_primary <= 0 || nodes.len() != tags.len() * num_nodes as usize
-            {
+            let cached = self
+                .lib
+                .element_properties
+                .borrow()
+                .get(&element_type)
+                .cloned();
+            let (name, dim, order, num_nodes, num_primary) = if let Some(info) = cached {
+                info
+            } else {
+                let mut name = ptr::null_mut();
+                let mut dim = 0;
+                let mut order = 0;
+                let mut num_nodes = 0;
+                let mut num_primary = 0;
+                let mut local_coords = ptr::null_mut();
+                let mut coord_count = 0;
+                let mut ierr = 0;
+                invoke!(
+                    self,
+                    "gmshModelMeshGetElementProperties",
+                    unsafe extern "C" fn(
+                        c_int,
+                        *mut *mut c_char,
+                        *mut c_int,
+                        *mut c_int,
+                        *mut c_int,
+                        *mut *mut f64,
+                        *mut usize,
+                        *mut c_int,
+                        *mut c_int,
+                    ),
+                    element_type,
+                    &mut name,
+                    &mut dim,
+                    &mut order,
+                    &mut num_nodes,
+                    &mut local_coords,
+                    &mut coord_count,
+                    &mut num_primary,
+                    &mut ierr
+                );
+                let name = self.take_text(name);
+                let local_coords = self.take(local_coords, coord_count);
+                self.check(ierr)?;
+                local_coords?;
+                if num_nodes <= 0 || num_primary <= 0 {
+                    return Err("Propriétés Gmsh incohérentes".into());
+                }
+                let info = (name, dim, order, num_nodes as usize, num_primary as usize);
+                self.lib
+                    .element_properties
+                    .borrow_mut()
+                    .insert(element_type, info.clone());
+                info
+            };
+            if tags.len().checked_mul(num_nodes) != Some(nodes.len()) {
                 return Err("Connectivité Gmsh incohérente".into());
             }
             result.push(ElementBlock {
@@ -1700,11 +1807,11 @@ impl Gmsh {
     }
 }
 
-impl Drop for Gmsh {
+impl Drop for Runtime {
     fn drop(&mut self) {
-        if self.initialized {
+        if self.initialized.get() {
             if let Ok(function) = unsafe {
-                self.lib
+                self.library
                     .get::<unsafe extern "C" fn(*mut c_int)>(b"gmshFinalize\0")
             } {
                 let mut ierr = 0;
@@ -1712,7 +1819,7 @@ impl Drop for Gmsh {
                     function(&mut ierr);
                 }
             }
-            self.initialized = false;
+            self.initialized.set(false);
         }
     }
 }

@@ -15,7 +15,12 @@ mod representation;
 mod step_extrusion;
 
 use serde_json::{json, Value};
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    io::{self, BufRead, Write},
+    path::PathBuf,
+    time::Instant,
+};
 
 fn save_operation_report(request: &Value, report: Value) -> Result<Value, String> {
     if let Some(path) = request.get("output_dir").and_then(Value::as_str) {
@@ -30,7 +35,7 @@ fn save_operation_report(request: &Value, report: Value) -> Result<Value, String
     Ok(report)
 }
 
-fn process(request: &Value) -> Result<Value, String> {
+fn process_inner(request: &Value) -> Result<Value, String> {
     let operation = request
         .get("operation")
         .and_then(Value::as_str)
@@ -239,13 +244,6 @@ fn process(request: &Value) -> Result<Value, String> {
     }
     if let Some(output) = request.get("output_dir").and_then(Value::as_str) {
         let directory = PathBuf::from(output);
-        let preview_path = directory.join("preview.json");
-        if preview_path.is_file() {
-            let preview: Value =
-                serde_json::from_slice(&fs::read(&preview_path).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?;
-            report["rust_metrics"] = metrics::analyze_preview(&preview)?;
-        }
         report["native_kernel"] = json!({"language":"rust","version":env!("CARGO_PKG_VERSION"),
             "geometry_mesher":report["backend"]["mesher"],"engine_id":"mailleur.structured-direct.quad-hex.v1"});
         fs::write(
@@ -257,10 +255,105 @@ fn process(request: &Value) -> Result<Value, String> {
     Ok(report)
 }
 
+fn process(request: &Value) -> Result<Value, String> {
+    let started = Instant::now();
+    let mut report = process_inner(request)?;
+    if [
+        "mesh",
+        "inspect",
+        "remesh",
+        "learn",
+        "rescale",
+        "export_unv",
+        "train",
+        "corpus_run",
+        "corpus_train",
+    ]
+    .contains(&request["operation"].as_str().unwrap_or("mesh"))
+        && request["output_dir"].is_string()
+    {
+        // All CAD, meshing, assessment, preview and native artifact writes have
+        // completed. Only this final timing stamp is outside the measured scope.
+        report["timings"]["native_operation_seconds"] = json!(started.elapsed().as_secs_f64());
+        report["timings"]["total_seconds"] = json!(started.elapsed().as_secs_f64());
+        report["timings"]["scope"] =
+            json!("complete_native_operation_excluding_final_timing_record");
+        save_operation_report(request, report.clone())?;
+    }
+    Ok(report)
+}
+
+fn worker() -> Result<(), String> {
+    gmsh::set_persistent(true);
+    let stdin = io::stdin();
+    let mut stdout = io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let envelope: Result<Value, _> = serde_json::from_str(&line);
+        let (id, request) = match envelope {
+            Ok(value) => (value["id"].clone(), value.get("request").cloned()),
+            Err(error) => {
+                writeln!(
+                    stdout,
+                    "{}",
+                    json!({"id":null,"ok":false,"error":format!("JSON invalide : {error}")})
+                )
+                .map_err(|e| e.to_string())?;
+                stdout.flush().map_err(|e| e.to_string())?;
+                continue;
+            }
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            process(
+                request
+                    .as_ref()
+                    .filter(|v| v.is_object())
+                    .ok_or("Requête objet absente")?,
+            )
+        }));
+        let response = match result {
+            Ok(Ok(_report))
+                if request
+                    .as_ref()
+                    .is_some_and(|r| r["response_mode"] == "summary") =>
+            {
+                json!({"id":id,"ok":true,"worker_pid":std::process::id()})
+            }
+            Ok(Ok(report)) => {
+                json!({"id":id,"ok":true,"result":report,"worker_pid":std::process::id()})
+            }
+            Ok(Err(error)) => {
+                json!({"id":id,"ok":false,"error":error,"worker_pid":std::process::id()})
+            }
+            Err(_) => {
+                // Discard native state after a Rust unwind. Native crashes are
+                // handled by the client restarting a new process next time.
+                gmsh::set_persistent(false);
+                gmsh::set_persistent(true);
+                json!({"id":id,"ok":false,"error":"Panique du noyau ; session native réinitialisée"})
+            }
+        };
+        writeln!(stdout, "{response}").map_err(|e| e.to_string())?;
+        stdout.flush().map_err(|e| e.to_string())?;
+    }
+    gmsh::set_persistent(false);
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args == ["--engine-id"] {
         println!("mailleur.structured-direct.quad-hex.v1");
+        return;
+    }
+    if args == ["--worker"] {
+        if let Err(error) = worker() {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
         return;
     }
     if args == ["--version"] {
@@ -271,7 +364,7 @@ fn main() {
         [flag, path] if flag == "--request" => path,
         [path] => path,
         _ => {
-            eprintln!("Usage : mailleur-core --request requete.json");
+            eprintln!("Usage : mailleur-core --request requete.json | --worker");
             std::process::exit(2);
         }
     };

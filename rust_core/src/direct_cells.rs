@@ -193,9 +193,21 @@ fn average(points: &[Point]) -> Point {
     }
     p
 }
-fn key_nodes(nodes: &[usize]) -> Vec<usize> {
-    let mut key = nodes.to_vec();
-    key.sort_unstable();
+/// All supported primary facets have at most four corners. Keeping the key
+/// inline also avoids a small heap allocation for every generic cell facet.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct NodeKey {
+    nodes: [usize; 4],
+    len: usize,
+}
+fn key_nodes(nodes: &[usize]) -> NodeKey {
+    debug_assert!(nodes.len() <= 4);
+    let mut key = NodeKey {
+        nodes: [usize::MAX; 4],
+        len: nodes.len(),
+    };
+    key.nodes[..nodes.len()].copy_from_slice(nodes);
+    key.nodes[..nodes.len()].sort_unstable();
     key
 }
 fn edge_key(a: usize, b: usize) -> (usize, usize) {
@@ -227,7 +239,7 @@ fn positive(v: &Value, label: &str, default: f64) -> R<f64> {
 }
 
 /// Ratio between consecutive grid intervals, evaluated in a stable log scale.
-fn coordinates(n: usize, ratio: f64) -> R<Vec<f64>> {
+pub(crate) fn coordinates(n: usize, ratio: f64) -> R<Vec<f64>> {
     if n == 0 || n > 2000 || !ratio.is_finite() || ratio <= 0. {
         return Err(
             "Divisions entre 1 et 2000 et progression strictement positive attendues".into(),
@@ -254,6 +266,38 @@ fn coordinates(n: usize, ratio: f64) -> R<Vec<f64>> {
         return Err("Progression trop forte : certains intervalles ne sont plus résolus en précision flottante".into());
     }
     Ok(out)
+}
+
+fn explicit_knots(value: &Value) -> R<Option<[Vec<f64>; 3]>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let arrays = value
+        .as_array()
+        .filter(|a| a.len() == 3)
+        .ok_or("structured.knots attend trois tableaux [xs,ys,zs]")?;
+    let mut out: [Vec<f64>; 3] = std::array::from_fn(|_| Vec::new());
+    for axis in 0..3 {
+        let source = arrays[axis]
+            .as_array()
+            .filter(|a| (2..=2001).contains(&a.len()))
+            .ok_or("Chaque axe knots attend entre 2 et 2001 coordonnées")?;
+        for coordinate in source {
+            out[axis].push(
+                coordinate
+                    .as_f64()
+                    .filter(|x| x.is_finite())
+                    .ok_or("Les coordonnées knots doivent être numériques et finies")?,
+            );
+        }
+        if out[axis][0] != 0.
+            || *out[axis].last().unwrap() != 1.
+            || out[axis].windows(2).any(|w| w[0] >= w[1])
+        {
+            return Err("Les coordonnées knots doivent croître strictement de 0 à 1".into());
+        }
+    }
+    Ok(Some(out))
 }
 #[derive(Clone)]
 enum Footprint {
@@ -370,7 +414,7 @@ struct Mapping<'a> {
     scale: f64,
     translation: Point,
     axis: Point,
-    angle: f64,
+    rotation: Option<(f64, f64, f64)>,
 }
 impl Mapping<'_> {
     fn point(&self, p: Point) -> Point {
@@ -380,9 +424,7 @@ impl Mapping<'_> {
             None => [xy[0], xy[1], p[2] * self.depth],
         };
         let mut x = raw.map(|coordinate| coordinate * self.factor * self.scale);
-        if self.angle != 0. {
-            let c = self.angle.cos();
-            let s = self.angle.sin();
+        if let Some((c, s, one_minus_c)) = self.rotation {
             let a = self.axis;
             let dot = a.iter().zip(x).map(|(a, b)| a * b).sum::<f64>();
             let cross = [
@@ -390,11 +432,326 @@ impl Mapping<'_> {
                 a[2] * x[0] - a[0] * x[2],
                 a[0] * x[1] - a[1] * x[0],
             ];
-            x = std::array::from_fn(|i| x[i] * c + cross[i] * s + a[i] * dot * (1. - c));
+            x = std::array::from_fn(|i| x[i] * c + cross[i] * s + a[i] * dot * one_minus_c);
         }
         std::array::from_fn(|i| x[i] + self.translation[i] * self.factor)
     }
 }
+
+/// Dense numbering by parity category on the logical half-step lattice.
+/// Vertices precede edge nodes; complete P2 adds face and volume nodes. No
+/// coordinate lookup or lattice-to-node array is needed, including for HEX20.
+struct TensorLayout {
+    divisions: [usize; 3],
+    dimension: usize,
+    order: usize,
+    complete: bool,
+    offsets: [usize; 8],
+    total: usize,
+}
+impl TensorLayout {
+    const CATEGORIES: [usize; 8] = [0, 1, 2, 4, 3, 5, 6, 7];
+    fn new(divisions: [usize; 3], dimension: usize, order: usize, complete: bool) -> R<Self> {
+        let mut out = Self {
+            divisions,
+            dimension,
+            order,
+            complete,
+            offsets: [usize::MAX; 8],
+            total: 0,
+        };
+        for category in Self::CATEGORIES {
+            if !out.includes(category) {
+                continue;
+            }
+            let sizes = out.sizes(category);
+            let count = sizes
+                .into_iter()
+                .try_fold(1usize, |a, b| a.checked_mul(b))
+                .ok_or("Taille de grille logique invalide")?;
+            out.offsets[category] = out.total;
+            out.total = out
+                .total
+                .checked_add(count)
+                .ok_or("Trop de nœuds logiques")?;
+        }
+        if out.total > MAX_NODES {
+            return Err("L'estimation préalable dépasse huit millions de nœuds directs".into());
+        }
+        Ok(out)
+    }
+    fn includes(&self, category: usize) -> bool {
+        if self.dimension == 2 && category & 4 != 0 {
+            return false;
+        }
+        category == 0 || (self.order == 2 && (self.complete || category.count_ones() == 1))
+    }
+    fn sizes(&self, category: usize) -> [usize; 3] {
+        std::array::from_fn(|axis| {
+            if axis >= self.dimension {
+                1
+            } else {
+                self.divisions[axis] + usize::from(category & (1 << axis) == 0)
+            }
+        })
+    }
+    fn id(&self, p: [usize; 3]) -> usize {
+        let category = (p[0] & 1) | ((p[1] & 1) << 1) | ((p[2] & 1) << 2);
+        debug_assert!(self.includes(category));
+        let sizes = self.sizes(category);
+        self.offsets[category] + ((p[2] / 2) * sizes[1] + p[1] / 2) * sizes[0] + p[0] / 2
+    }
+    fn points(&self, axes: &[Vec<f64>; 3], mapping: &Mapping) -> R<Vec<Point>> {
+        let half_axes: [Vec<f64>; 3] = std::array::from_fn(|axis| {
+            if axis >= self.dimension {
+                return vec![0.];
+            }
+            let source = &axes[axis];
+            let mut out = Vec::with_capacity(2 * source.len() - 1);
+            for interval in source.windows(2) {
+                out.push(interval[0]);
+                out.push(interval[0] / 2. + interval[1] / 2.);
+            }
+            out.push(1.);
+            out
+        });
+        let mut points = Vec::new();
+        points
+            .try_reserve_exact(self.total)
+            .map_err(|_| "Allocation des nœuds directs impossible")?;
+        for category in Self::CATEGORIES {
+            if !self.includes(category) {
+                continue;
+            }
+            let sizes = self.sizes(category);
+            for k in 0..sizes[2] {
+                for j in 0..sizes[1] {
+                    for i in 0..sizes[0] {
+                        let indices = [
+                            2 * i + (category & 1),
+                            2 * j + ((category >> 1) & 1),
+                            2 * k + ((category >> 2) & 1),
+                        ];
+                        let p = mapping
+                            .point(std::array::from_fn(|axis| half_axes[axis][indices[axis]]));
+                        if p.iter().any(|v| !v.is_finite()) {
+                            return Err("Coordonnée directe non finie".into());
+                        }
+                        debug_assert_eq!(self.id(indices), points.len());
+                        points.push(p);
+                    }
+                }
+            }
+        }
+        Ok(points)
+    }
+    fn append(&self, family: Family, corners: &[[usize; 3]], out: &mut Vec<usize>) {
+        let mut nodes = [0; 27];
+        let mut length = corners.len();
+        for (i, &corner) in corners.iter().enumerate() {
+            nodes[i] = self.id(corner);
+        }
+        if self.order == 2 {
+            for &(a, b) in family.edges() {
+                nodes[length] = self.id(std::array::from_fn(|axis| {
+                    (corners[a][axis] + corners[b][axis]) / 2
+                }));
+                length += 1;
+            }
+            if self.complete {
+                let center = |indices: &[usize]| -> [usize; 3] {
+                    std::array::from_fn(|axis| {
+                        indices.iter().map(|&i| corners[i][axis]).sum::<usize>() / indices.len()
+                    })
+                };
+                if family == Family::Quad {
+                    nodes[length] = self.id(center(&[0, 1, 2, 3]));
+                    length += 1;
+                } else if family == Family::Hex {
+                    for face in family.faces() {
+                        nodes[length] = self.id(center(face));
+                        length += 1;
+                    }
+                    nodes[length] = self.id(center(&[0, 1, 2, 3, 4, 5, 6, 7]));
+                    length += 1;
+                }
+            }
+        }
+        debug_assert_eq!(length, family.kind(self.order, self.complete).1);
+        out.extend_from_slice(&nodes[..length]);
+    }
+}
+
+fn tensor_block(layout: &TensorLayout, family: Family, hint: &str, count: usize) -> R<DirectBlock> {
+    let (element_type, nodes_per_element) = family.kind(layout.order, layout.complete);
+    let capacity = count
+        .checked_mul(nodes_per_element)
+        .filter(|&n| n <= MAX_CONNECTIVITY)
+        .ok_or("Limite de connectivité directe dépassée")?;
+    let mut connectivity = Vec::new();
+    connectivity
+        .try_reserve_exact(capacity)
+        .map_err(|_| "Allocation de la connectivité directe impossible")?;
+    Ok(DirectBlock {
+        dimension: family.dim(),
+        element_type,
+        nodes_per_element,
+        connectivity,
+        entity_hint: hint.into(),
+    })
+}
+
+/// Emit only the outside faces and CAD curves of a single tensor block.
+/// Each P2 node is addressed through the same logical numbering as the volume.
+fn tensor_mesh(
+    family: Family,
+    divisions: [usize; 3],
+    order: usize,
+    complete: bool,
+    axes: &[Vec<f64>; 3],
+    mapping: &Mapping,
+) -> R<(Vec<Point>, Vec<DirectBlock>)> {
+    let [nx, ny, nz] = divisions;
+    let layout = TensorLayout::new(divisions, family.dim() as usize, order, complete)?;
+    let points = layout.points(axes, mapping)?;
+    let mut blocks = Vec::with_capacity(if family == Family::Quad { 5 } else { 19 });
+    let mut domain = tensor_block(
+        &layout,
+        family,
+        "domain",
+        nx * ny * if family == Family::Hex { nz } else { 1 },
+    )?;
+    for k in 0..if family == Family::Hex { nz } else { 1 } {
+        for j in 0..ny {
+            for i in 0..nx {
+                let [x, y, z] = [2 * i, 2 * j, 2 * k];
+                let corners = [
+                    [x, y, z],
+                    [x + 2, y, z],
+                    [x + 2, y + 2, z],
+                    [x, y + 2, z],
+                    [x, y, z + 2],
+                    [x + 2, y, z + 2],
+                    [x + 2, y + 2, z + 2],
+                    [x, y + 2, z + 2],
+                ];
+                // Large translations or sub-machine-scale intervals must not
+                // silently produce coincident primary corners.
+                for &(a, b) in family.edges() {
+                    if points[layout.id(corners[a])] == points[layout.id(corners[b])] {
+                        return Err("Cellule directe dégénérée : sommets confondus".into());
+                    }
+                }
+                layout.append(
+                    family,
+                    &corners[..family.corners()],
+                    &mut domain.connectivity,
+                );
+            }
+        }
+    }
+    blocks.push(domain);
+    if family == Family::Quad {
+        for (hint, count, start, step) in [
+            ("umin", ny, [0, 2 * ny, 0], [0isize, -2, 0]),
+            ("umax", ny, [2 * nx, 0, 0], [0, 2, 0]),
+            ("vmin", nx, [0, 0, 0], [2, 0, 0]),
+            ("vmax", nx, [2 * nx, 2 * ny, 0], [-2, 0, 0]),
+        ] {
+            let mut block = tensor_block(&layout, Family::Line, hint, count)?;
+            for i in 0..count {
+                let a = std::array::from_fn(|axis| {
+                    (start[axis] as isize + i as isize * step[axis]) as usize
+                });
+                let b = std::array::from_fn(|axis| (a[axis] as isize + step[axis]) as usize);
+                layout.append(Family::Line, &[a, b], &mut block.connectivity);
+            }
+            blocks.push(block);
+        }
+    } else {
+        for (face, hint) in ["umin", "umax", "vmin", "vmax", "zmin", "zmax"]
+            .into_iter()
+            .enumerate()
+        {
+            let (na, nb) = match face {
+                0 | 1 => (ny, nz),
+                2 | 3 => (nx, nz),
+                _ => (nx, ny),
+            };
+            let mut block = tensor_block(&layout, Family::Quad, hint, na * nb)?;
+            for j in 0..nb {
+                for i in 0..na {
+                    let [a, b] = [2 * i, 2 * j];
+                    let corners = match face {
+                        0 => [[0, a, b], [0, a, b + 2], [0, a + 2, b + 2], [0, a + 2, b]],
+                        1 => [
+                            [2 * nx, a, b],
+                            [2 * nx, a + 2, b],
+                            [2 * nx, a + 2, b + 2],
+                            [2 * nx, a, b + 2],
+                        ],
+                        2 => [[a, 0, b], [a + 2, 0, b], [a + 2, 0, b + 2], [a, 0, b + 2]],
+                        3 => [
+                            [a + 2, 2 * ny, b],
+                            [a, 2 * ny, b],
+                            [a, 2 * ny, b + 2],
+                            [a + 2, 2 * ny, b + 2],
+                        ],
+                        4 => [[a, b, 0], [a, b + 2, 0], [a + 2, b + 2, 0], [a + 2, b, 0]],
+                        _ => [
+                            [a, b, 2 * nz],
+                            [a + 2, b, 2 * nz],
+                            [a + 2, b + 2, 2 * nz],
+                            [a, b + 2, 2 * nz],
+                        ],
+                    };
+                    layout.append(Family::Quad, &corners, &mut block.connectivity);
+                }
+            }
+            blocks.push(block);
+        }
+        // Twelve CAD curves, with the same sorted face-hint convention as
+        // Builder::boundary. Interior surface-grid edges are never materialized.
+        for axis in 0..3 {
+            let other: Vec<_> = (0..3).filter(|&a| a != axis).collect();
+            let labels = [["umin", "umax"], ["vmin", "vmax"], ["zmin", "zmax"]];
+            for side_a in 0..2 {
+                for side_b in 0..2 {
+                    let mut hints = [labels[other[0]][side_a], labels[other[1]][side_b]];
+                    hints.sort_unstable();
+                    let hint = hints.join("|");
+                    let mut block = tensor_block(&layout, Family::Line, &hint, divisions[axis])?;
+                    for i in 0..divisions[axis] {
+                        let mut a = [0; 3];
+                        a[axis] = 2 * i;
+                        a[other[0]] = side_a * 2 * divisions[other[0]];
+                        a[other[1]] = side_b * 2 * divisions[other[1]];
+                        let mut b = a;
+                        b[axis] += 2;
+                        layout.append(Family::Line, &[a, b], &mut block.connectivity);
+                    }
+                    blocks.push(block);
+                }
+            }
+        }
+    }
+    blocks.sort_by(|a, b| {
+        (
+            a.dimension,
+            a.element_type,
+            a.nodes_per_element,
+            &a.entity_hint,
+        )
+            .cmp(&(
+                b.dimension,
+                b.element_type,
+                b.nodes_per_element,
+                &b.entity_hint,
+            ))
+    });
+    Ok((points, blocks))
+}
+
 struct Facet {
     corners: Vec<usize>,
     hint: Option<String>,
@@ -407,8 +764,8 @@ struct Builder {
     nodes: HashMap<[i64; 3], usize>,
     blocks: BTreeMap<(i32, i32, usize, String), Vec<usize>>,
     edges: HashMap<(usize, usize), usize>,
-    centers: HashMap<Vec<usize>, usize>,
-    facets: BTreeMap<Vec<usize>, Facet>,
+    centers: HashMap<NodeKey, usize>,
+    facets: BTreeMap<NodeKey, Facet>,
     order: usize,
     complete: bool,
     connectivity: usize,
@@ -568,7 +925,7 @@ impl Builder {
     }
     fn boundary(&mut self, dimension: i32) -> R<()> {
         let facets = std::mem::take(&mut self.facets);
-        let mut curves: BTreeMap<Vec<usize>, (Vec<usize>, BTreeSet<String>)> = BTreeMap::new();
+        let mut curves: BTreeMap<NodeKey, (Vec<usize>, BTreeSet<String>)> = BTreeMap::new();
         for (_, facet) in facets {
             if facet.count > 2 {
                 return Err("Connectivité directe non-manifold".into());
@@ -841,8 +1198,12 @@ pub fn generate_on_domain(
             1.
         },
     ];
+    let knots = explicit_knots(&mesh["structured"]["knots"])?;
     let divisions = if mesh["structured"]["divisions"].is_null() {
-        defaults.map(|n| n as usize)
+        knots
+            .as_ref()
+            .map(|axes| std::array::from_fn(|i| axes[i].len() - 1))
+            .unwrap_or_else(|| defaults.map(|n| n as usize))
     } else {
         let a = mesh["structured"]["divisions"]
             .as_array()
@@ -858,6 +1219,14 @@ pub fn generate_on_domain(
         }
         d
     };
+    if knots
+        .as_ref()
+        .is_some_and(|axes| (0..3).any(|i| axes[i].len() != divisions[i] + 1))
+    {
+        return Err(
+            "structured.divisions doit correspondre aux longueurs de structured.knots".into(),
+        );
+    }
     if divisions.iter().any(|n| *n == 0 || *n > 2000) {
         return Err("L'estimation de divisions dépasse la limite de 2000 par direction".into());
     }
@@ -874,13 +1243,25 @@ pub fn generate_on_domain(
             ratios[i] = positive(&a[i], "Progression", 1.)?;
         }
     }
+    if knots.is_some() && ratios.iter().any(|&ratio| ratio != 1.) {
+        return Err(
+            "structured.knots ne peut pas être combiné avec une progression grading non unitaire"
+                .into(),
+        );
+    }
     if extrusion.is_some()
         && patches.len() > 1
-        && (divisions[0] != divisions[1] || ratios[0] != ratios[1])
+        && (divisions[0] != divisions[1]
+            || ratios[0] != ratios[1]
+            || knots.as_ref().is_some_and(|axes| axes[0] != axes[1]))
     {
-        return Err("Pour raccorder les secteurs du STEP, nx et ny ainsi que les progressions rx et ry doivent être égaux".into());
+        return Err("Pour raccorder les secteurs du STEP, les divisions, les progressions et les coordonnées paramétriques explicites doivent être identiques sur les axes x et y".into());
     }
     let [nx, ny, nz] = divisions;
+    let logical_numbering = !closed_surface
+        && patches.len() == 1
+        && matches!(&patches[0], Footprint::Quad(_))
+        && matches!(family, Family::Quad | Family::Hex);
     let base = if closed_surface {
         2usize
             .checked_mul(
@@ -913,8 +1294,29 @@ pub fn generate_on_domain(
             "Le maillage direct demanderait {count} éléments, au-delà de max_elements={maximum}"
         ));
     }
+    // Include the boundary representation in the preallocation budget, not
+    // only the top-dimensional cells. O-grid patch boundaries give a safe
+    // overestimate because shared patch interfaces are removed afterwards.
+    let line_width = Family::Line.kind(order, complete).1;
+    let boundary_bound = if closed_surface {
+        4 * (nx + ny + nz) * line_width
+    } else if dimension == 2 {
+        patches.len() * 2 * (nx + ny) * line_width
+    } else {
+        let facets = patches.len() * 2 * (nx * ny + nx * nz + ny * nz);
+        let face_width = Family::Quad.kind(order, complete).1;
+        facets
+            * face_width
+            * if matches!(family, Family::Tet | Family::Prism) {
+                2
+            } else {
+                1
+            }
+            + patches.len() * 4 * (nx + ny + nz) * line_width
+    };
     if count
         .checked_mul(family.kind(order, complete).1)
+        .and_then(|n| n.checked_add(boundary_bound))
         .is_none_or(|n| n > MAX_CONNECTIVITY)
     {
         return Err("Le maillage direct dépasse la limite de connectivité avant allocation".into());
@@ -938,166 +1340,198 @@ pub fn generate_on_domain(
             .and_then(|n| n.checked_mul(if dimension == 3 { node_axes[2] } else { 1 }))
             .and_then(|n| n.checked_mul(patches.len()))
     };
-    let node_bound = tensor_bound.and_then(|n| {
-        if family == Family::Pyramid {
-            n.checked_add(base.checked_mul(if order == 2 { 8 } else { 1 })?)
-        } else {
-            Some(n)
-        }
-    });
+    let node_bound = if logical_numbering {
+        Some(TensorLayout::new(divisions, dimension as usize, order, complete)?.total)
+    } else {
+        tensor_bound.and_then(|n| {
+            if family == Family::Pyramid {
+                n.checked_add(base.checked_mul(if order == 2 { 8 } else { 1 })?)
+            } else {
+                Some(n)
+            }
+        })
+    };
     if node_bound.is_none_or(|n| n > MAX_NODES) {
         return Err("L'estimation préalable dépasse huit millions de nœuds directs".into());
     }
-    let axes = [
-        coordinates(nx, ratios[0])?,
-        coordinates(ny, ratios[1])?,
-        coordinates(nz, ratios[2])?,
-    ];
-    let mut builder = Builder::new(order, complete, lu.max(lv).max(depth) * factor * scale)?;
-    for footprint in &patches {
+    let axes = if let Some(axes) = knots {
+        axes
+    } else {
+        [
+            coordinates(nx, ratios[0])?,
+            coordinates(ny, ratios[1])?,
+            coordinates(nz, ratios[2])?,
+        ]
+    };
+    let rotation = if angle == 0. {
+        None
+    } else {
+        let c = angle.cos();
+        Some((c, angle.sin(), 1. - c))
+    };
+    let (points, blocks) = if logical_numbering {
         let mapping = Mapping {
             extrusion,
-            footprint: footprint.clone(),
+            footprint: patches[0].clone(),
             depth,
             factor,
             scale,
             translation,
             axis,
-            angle,
+            rotation,
         };
-        if closed_surface {
-            for face in 0..6 {
-                let (na, nb) = match face {
-                    0 | 1 => (ny, nz),
-                    2 | 3 => (nx, nz),
-                    _ => (nx, ny),
-                };
-                for j in 0..nb {
-                    for i in 0..na {
-                        let ps = match face {
-                            0 => vec![
-                                [0., axes[1][i], axes[2][j]],
-                                [0., axes[1][i], axes[2][j + 1]],
-                                [0., axes[1][i + 1], axes[2][j + 1]],
-                                [0., axes[1][i + 1], axes[2][j]],
-                            ],
-                            1 => vec![
-                                [1., axes[1][i], axes[2][j]],
-                                [1., axes[1][i + 1], axes[2][j]],
-                                [1., axes[1][i + 1], axes[2][j + 1]],
-                                [1., axes[1][i], axes[2][j + 1]],
-                            ],
-                            2 => vec![
-                                [axes[0][i], 0., axes[2][j]],
-                                [axes[0][i + 1], 0., axes[2][j]],
-                                [axes[0][i + 1], 0., axes[2][j + 1]],
-                                [axes[0][i], 0., axes[2][j + 1]],
-                            ],
-                            3 => vec![
-                                [axes[0][i], 1., axes[2][j]],
-                                [axes[0][i], 1., axes[2][j + 1]],
-                                [axes[0][i + 1], 1., axes[2][j + 1]],
-                                [axes[0][i + 1], 1., axes[2][j]],
-                            ],
-                            4 => vec![
-                                [axes[0][i], axes[1][j], 0.],
-                                [axes[0][i], axes[1][j + 1], 0.],
-                                [axes[0][i + 1], axes[1][j + 1], 0.],
-                                [axes[0][i + 1], axes[1][j], 0.],
-                            ],
-                            _ => vec![
-                                [axes[0][i], axes[1][j], 1.],
-                                [axes[0][i + 1], axes[1][j], 1.],
-                                [axes[0][i + 1], axes[1][j + 1], 1.],
-                                [axes[0][i], axes[1][j + 1], 1.],
-                            ],
-                        };
-                        let hint = ["umin", "umax", "vmin", "vmax", "zmin", "zmax"][face];
-                        emit_surface(&mut builder, family, &ps, &mapping, hint, true)?;
+        tensor_mesh(family, divisions, order, complete, &axes, &mapping)?
+    } else {
+        let mut builder = Builder::new(order, complete, lu.max(lv).max(depth) * factor * scale)?;
+        for footprint in &patches {
+            let mapping = Mapping {
+                extrusion,
+                footprint: footprint.clone(),
+                depth,
+                factor,
+                scale,
+                translation,
+                axis,
+                rotation,
+            };
+            if closed_surface {
+                for face in 0..6 {
+                    let (na, nb) = match face {
+                        0 | 1 => (ny, nz),
+                        2 | 3 => (nx, nz),
+                        _ => (nx, ny),
+                    };
+                    for j in 0..nb {
+                        for i in 0..na {
+                            let ps = match face {
+                                0 => vec![
+                                    [0., axes[1][i], axes[2][j]],
+                                    [0., axes[1][i], axes[2][j + 1]],
+                                    [0., axes[1][i + 1], axes[2][j + 1]],
+                                    [0., axes[1][i + 1], axes[2][j]],
+                                ],
+                                1 => vec![
+                                    [1., axes[1][i], axes[2][j]],
+                                    [1., axes[1][i + 1], axes[2][j]],
+                                    [1., axes[1][i + 1], axes[2][j + 1]],
+                                    [1., axes[1][i], axes[2][j + 1]],
+                                ],
+                                2 => vec![
+                                    [axes[0][i], 0., axes[2][j]],
+                                    [axes[0][i + 1], 0., axes[2][j]],
+                                    [axes[0][i + 1], 0., axes[2][j + 1]],
+                                    [axes[0][i], 0., axes[2][j + 1]],
+                                ],
+                                3 => vec![
+                                    [axes[0][i], 1., axes[2][j]],
+                                    [axes[0][i], 1., axes[2][j + 1]],
+                                    [axes[0][i + 1], 1., axes[2][j + 1]],
+                                    [axes[0][i + 1], 1., axes[2][j]],
+                                ],
+                                4 => vec![
+                                    [axes[0][i], axes[1][j], 0.],
+                                    [axes[0][i], axes[1][j + 1], 0.],
+                                    [axes[0][i + 1], axes[1][j + 1], 0.],
+                                    [axes[0][i + 1], axes[1][j], 0.],
+                                ],
+                                _ => vec![
+                                    [axes[0][i], axes[1][j], 1.],
+                                    [axes[0][i + 1], axes[1][j], 1.],
+                                    [axes[0][i + 1], axes[1][j + 1], 1.],
+                                    [axes[0][i], axes[1][j + 1], 1.],
+                                ],
+                            };
+                            let hint = ["umin", "umax", "vmin", "vmax", "zmin", "zmax"][face];
+                            emit_surface(&mut builder, family, &ps, &mapping, hint, true)?;
+                        }
                     }
                 }
-            }
-        } else {
-            for k in 0..if dimension == 3 { nz } else { 1 } {
-                for j in 0..ny {
-                    for i in 0..nx {
-                        let [u0, u1] = [axes[0][i], axes[0][i + 1]];
-                        let [v0, v1] = [axes[1][j], axes[1][j + 1]];
-                        let [z0, z1] = if dimension == 3 {
-                            [axes[2][k], axes[2][k + 1]]
-                        } else {
-                            [0., 0.]
-                        };
-                        let p = [
-                            [u0, v0, z0],
-                            [u1, v0, z0],
-                            [u1, v1, z0],
-                            [u0, v1, z0],
-                            [u0, v0, z1],
-                            [u1, v0, z1],
-                            [u1, v1, z1],
-                            [u0, v1, z1],
-                        ];
-                        match family {
-                            Family::Quad | Family::Triangle => emit_surface(
-                                &mut builder,
-                                family,
-                                &p[..4],
-                                &mapping,
-                                "domain",
-                                false,
-                            )?,
-                            Family::Hex => builder.cell(family, &p, &mapping, "domain", true)?,
-                            Family::Prism => {
-                                for ids in [[0, 1, 2, 4, 5, 6], [0, 2, 3, 4, 6, 7]] {
-                                    let ps = ids.map(|i| p[i]);
-                                    builder.cell(family, &ps, &mapping, "domain", true)?;
+            } else {
+                for k in 0..if dimension == 3 { nz } else { 1 } {
+                    for j in 0..ny {
+                        for i in 0..nx {
+                            let [u0, u1] = [axes[0][i], axes[0][i + 1]];
+                            let [v0, v1] = [axes[1][j], axes[1][j + 1]];
+                            let [z0, z1] = if dimension == 3 {
+                                [axes[2][k], axes[2][k + 1]]
+                            } else {
+                                [0., 0.]
+                            };
+                            let p = [
+                                [u0, v0, z0],
+                                [u1, v0, z0],
+                                [u1, v1, z0],
+                                [u0, v1, z0],
+                                [u0, v0, z1],
+                                [u1, v0, z1],
+                                [u1, v1, z1],
+                                [u0, v1, z1],
+                            ];
+                            match family {
+                                Family::Quad | Family::Triangle => emit_surface(
+                                    &mut builder,
+                                    family,
+                                    &p[..4],
+                                    &mapping,
+                                    "domain",
+                                    false,
+                                )?,
+                                Family::Hex => {
+                                    builder.cell(family, &p, &mapping, "domain", true)?
                                 }
-                            }
-                            Family::Pyramid => {
-                                let center = average(&p);
-                                for face in Family::Hex.faces() {
-                                    let ps =
-                                        [p[face[0]], p[face[3]], p[face[2]], p[face[1]], center];
-                                    builder.cell(family, &ps, &mapping, "domain", true)?;
+                                Family::Prism => {
+                                    for ids in [[0, 1, 2, 4, 5, 6], [0, 2, 3, 4, 6, 7]] {
+                                        let ps = ids.map(|i| p[i]);
+                                        builder.cell(family, &ps, &mapping, "domain", true)?;
+                                    }
                                 }
-                            }
-                            Family::Tet => {
-                                for ids in [
-                                    [0, 1, 2, 6],
-                                    [0, 2, 3, 6],
-                                    [0, 3, 7, 6],
-                                    [0, 7, 4, 6],
-                                    [0, 4, 5, 6],
-                                    [0, 5, 1, 6],
-                                ] {
-                                    let ps = ids.map(|i| p[i]);
-                                    builder.cell(family, &ps, &mapping, "domain", true)?;
+                                Family::Pyramid => {
+                                    let center = average(&p);
+                                    for face in Family::Hex.faces() {
+                                        let ps = [
+                                            p[face[0]], p[face[3]], p[face[2]], p[face[1]], center,
+                                        ];
+                                        builder.cell(family, &ps, &mapping, "domain", true)?;
+                                    }
                                 }
+                                Family::Tet => {
+                                    for ids in [
+                                        [0, 1, 2, 6],
+                                        [0, 2, 3, 6],
+                                        [0, 3, 7, 6],
+                                        [0, 7, 4, 6],
+                                        [0, 4, 5, 6],
+                                        [0, 5, 1, 6],
+                                    ] {
+                                        let ps = ids.map(|i| p[i]);
+                                        builder.cell(family, &ps, &mapping, "domain", true)?;
+                                    }
+                                }
+                                Family::Line => unreachable!(),
                             }
-                            Family::Line => unreachable!(),
                         }
                     }
                 }
             }
         }
-    }
-    builder.boundary(dimension)?;
-    let blocks = builder
-        .blocks
-        .into_iter()
-        .map(
-            |((dimension, element_type, nodes_per_element, entity_hint), connectivity)| {
-                DirectBlock {
-                    dimension,
-                    element_type,
-                    nodes_per_element,
-                    connectivity,
-                    entity_hint,
-                }
-            },
-        )
-        .collect::<Vec<_>>();
+        builder.boundary(dimension)?;
+        let blocks = builder
+            .blocks
+            .into_iter()
+            .map(
+                |((dimension, element_type, nodes_per_element, entity_hint), connectivity)| {
+                    DirectBlock {
+                        dimension,
+                        element_type,
+                        nodes_per_element,
+                        connectivity,
+                        entity_hint,
+                    }
+                },
+            )
+            .collect::<Vec<_>>();
+        (builder.points, blocks)
+    };
     let actual = blocks
         .iter()
         .filter(|b| b.dimension == dimension)
@@ -1107,9 +1541,9 @@ pub fn generate_on_domain(
         return Err("Nombre d'éléments directs incohérent".into());
     }
     Ok(DirectMesh {
-        points: builder.points,
+        points,
         blocks,
-        metadata: json!({"generator":"rust_direct_structured_v1","element_shape":family.name(),"order":order,"quadratic_layout":if complete{"complete"}else{"serendipity"},"divisions":divisions,"grading":ratios,"blocks":patches.len(),"top_elements":actual,"recombination_used":false,"order_elevation_used":false,"intermediate_mesh_generated":false,"construction":"requested-family connectivity and order-two nodes emitted directly from logical coordinates","scope":"parametric blocks; no arbitrary-CAD automatic block decomposition","spatial_size_fields_supported":false,"local_strict_remesh_supported":false}),
+        metadata: json!({"generator":"rust_direct_structured_v1","element_shape":family.name(),"order":order,"quadratic_layout":if complete{"complete"}else{"serendipity"},"divisions":divisions,"grading":ratios,"knots":axes,"node_numbering":if logical_numbering{"logical_ijk"}else{"geometric_deduplication"},"internal_facets_materialized":!logical_numbering,"blocks":patches.len(),"top_elements":actual,"recombination_used":false,"order_elevation_used":false,"intermediate_mesh_generated":false,"construction":"requested-family connectivity and order-two nodes emitted directly from logical coordinates","scope":"parametric blocks; no arbitrary-CAD automatic block decomposition","spatial_size_fields_supported":false,"local_strict_remesh_supported":false}),
     })
 }
 fn emit_surface(
@@ -1215,6 +1649,37 @@ mod tests {
         assert!(faces.iter().all(|b| b.element_type == 10));
         assert_eq!(m.metadata["top_elements"], 32);
     }
+
+    #[test]
+    fn step_sectors_require_matching_explicit_axes() {
+        let extrusion = Extrusion {
+            section: vec![[0., 0.], [2., 0.], [3., 1.], [2., 2.], [0., 2.]],
+            origin: [0., 0., 0.],
+            x_axis: [1., 0., 0.],
+            y_axis: [0., 1., 0.],
+            sweep: [0.2, 0.1, 1.],
+            caps: [1, 2],
+            volume: 5.,
+        };
+        let mut project = p("hexahedron", "volume", 2, "serendipity");
+        project["mesh"]["structured"] = json!({
+            "knots": [[0., 0.25, 1.], [0., 0.5, 1.], [0., 1.]]
+        });
+        let error = generate_on_domain(&project, 1., Some(&extrusion)).unwrap_err();
+        assert!(error.contains("raccorder les secteurs du STEP"));
+
+        project["mesh"]["structured"]["knots"][1] = json!([0., 0.25, 1.]);
+        let mesh = generate_on_domain(&project, 1., Some(&extrusion)).unwrap();
+        assert_eq!(mesh.metadata["top_elements"], 20);
+        assert_eq!(
+            top(&mesh, 2)
+                .iter()
+                .map(|block| block.connectivity.len() / block.nodes_per_element)
+                .sum::<usize>(),
+            60
+        );
+    }
+
     #[test]
     fn grading_is_positive_and_monotone() {
         let x = coordinates(8, 1.2).unwrap();
@@ -1292,5 +1757,122 @@ mod tests {
         assert!(error.contains("nœuds"));
         a["mesh"]["order"] = json!("2");
         assert!(generate(&a, 1.).unwrap_err().contains("entier"));
+    }
+    #[test]
+    fn tensor_numbering_is_dense_without_unused_serendipity_nodes() {
+        for dimension in [2, 3] {
+            for (order, complete) in [(1, false), (2, false), (2, true)] {
+                let layout = TensorLayout::new([3, 4, 2], dimension, order, complete).unwrap();
+                let mut ids = BTreeSet::new();
+                for category in TensorLayout::CATEGORIES {
+                    if !layout.includes(category) {
+                        continue;
+                    }
+                    let sizes = layout.sizes(category);
+                    for k in 0..sizes[2] {
+                        for j in 0..sizes[1] {
+                            for i in 0..sizes[0] {
+                                assert!(ids.insert(layout.id([
+                                    2 * i + (category & 1),
+                                    2 * j + ((category >> 1) & 1),
+                                    2 * k + ((category >> 2) & 1)
+                                ])));
+                            }
+                        }
+                    }
+                }
+                assert_eq!(
+                    ids.into_iter().collect::<Vec<_>>(),
+                    (0..layout.total).collect::<Vec<_>>()
+                );
+            }
+        }
+        // The complete lattice would exceed the node budget, while the
+        // requested QUAD8 grid fits. No temporary full lattice is allocated.
+        assert_eq!(
+            TensorLayout::new([2000, 1000, 1], 2, 2, false)
+                .unwrap()
+                .total,
+            6_006_001
+        );
+        assert!(TensorLayout::new([2000, 1000, 1], 2, 2, true).is_err());
+    }
+    #[test]
+    fn explicit_knots_control_every_family_and_report_effective_divisions() {
+        for shape in [
+            "quadrilateral",
+            "triangle",
+            "hexahedron",
+            "prism",
+            "pyramid",
+            "tetrahedron",
+        ] {
+            let volume = !matches!(shape, "quadrilateral" | "triangle");
+            let mut a = p(
+                shape,
+                if volume { "volume" } else { "planar" },
+                2,
+                "complete",
+            );
+            a["mesh"]["structured"] = json!({"knots":[[0.,0.1,0.7,1.],[0.,0.8,1.],if volume{json!([0.,0.25,1.])}else{json!([0.,1.])}]});
+            let m = generate(&a, 1.).unwrap();
+            assert_eq!(
+                m.metadata["divisions"],
+                json!([3, 2, if volume { 2 } else { 1 }])
+            );
+            assert!(m.points.iter().any(|p| (p[0] - 0.2).abs() < 1e-12));
+            assert!(m.points.iter().any(|p| (p[0] - 0.1).abs() < 1e-12)); // P2 edge midpoint
+            assert!(m.points.iter().any(|p| (p[1] - 1.6).abs() < 1e-12));
+            if volume {
+                assert!(m.points.iter().any(|p| (p[2] - 0.5).abs() < 1e-12));
+            }
+        }
+    }
+    #[test]
+    fn malformed_or_ambiguous_knots_are_rejected() {
+        let base = p("quadrilateral", "planar", 2, "complete");
+        for knots in [
+            json!([[0., 0.5, 1.], [0., 1.]]),
+            json!([[0., 0.5, 0.5, 1.], [0., 1.], [0., 1.]]),
+            json!([[0., 1.1, 1.], [0., 1.], [0., 1.]]),
+            json!([[0.1, 0.5, 1.], [0., 1.], [0., 1.]]),
+            json!([[null, 0.5, 1.], [0., 1.], [0., 1.]]),
+        ] {
+            let mut a = base.clone();
+            a["mesh"]["structured"]["knots"] = knots;
+            assert!(generate(&a, 1.).unwrap_err().contains("knots"));
+        }
+        let mut a = base.clone();
+        a["mesh"]["structured"]["knots"] = json!([[0., 0.2, 0.8, 1.], [0., 0.5, 1.], [0., 1.]]);
+        assert!(generate(&a, 1.).unwrap_err().contains("longueurs"));
+        a["mesh"]["structured"]["divisions"] = json!([3, 2, 1]);
+        a["mesh"]["structured"]["grading"] = json!([1.2, 1., 1.]);
+        assert!(generate(&a, 1.).unwrap_err().contains("progression"));
+    }
+    #[test]
+    fn tensor_hex_emits_only_six_faces_and_twelve_cad_curves() {
+        let mut a = p("hexahedron", "volume", 2, "complete");
+        a["mesh"]["structured"]["divisions"] = json!([3, 4, 2]);
+        let m = generate(&a, 1.).unwrap();
+        assert_eq!(m.metadata["node_numbering"], "logical_ijk");
+        assert_eq!(m.metadata["internal_facets_materialized"], false);
+        let faces = top(&m, 2);
+        let curves = top(&m, 1);
+        assert_eq!(faces.len(), 6);
+        assert_eq!(curves.len(), 12);
+        assert_eq!(
+            faces
+                .iter()
+                .map(|b| b.connectivity.len() / 9)
+                .sum::<usize>(),
+            2 * (3 * 4 + 3 * 2 + 4 * 2)
+        );
+        assert_eq!(
+            curves
+                .iter()
+                .map(|b| b.connectivity.len() / 3)
+                .sum::<usize>(),
+            4 * (3 + 4 + 2)
+        );
     }
 }

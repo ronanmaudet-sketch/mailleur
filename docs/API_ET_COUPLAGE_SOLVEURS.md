@@ -59,7 +59,7 @@ from atelier.api import MeshingClient, MeshResult, load_result
 
 | Méthode | Rôle |
 | --- | --- |
-| `MeshingClient(workspace, timeout=300)` | Session synchrone et dossier de travail distinct |
+| `MeshingClient(workspace, timeout=300, persistent=True, artifacts=None)` | Session synchrone et dossier de travail distinct |
 | `capabilities()` | Capacités JSON déclarées par le binaire Rust installé |
 | `inspect(project, source=None)` | Examen géométrique ; résultat d'affichage uniquement |
 | `generate(project, source=None, use_advisor=False)` | Génération d'un maillage contrôlé |
@@ -68,7 +68,7 @@ from atelier.api import MeshingClient, MeshResult, load_result
 | `export(mesh, output, format_name="msh", units=None)` | Export du résultat accepté ; unité d'entrée du projet par défaut |
 | `plan_adaptation(mesh, indicators, tolerance=.05, max_regions=256)` | Analyse des indicateurs dans Rust, sans lancer le solveur ni remailler |
 | `adapt_loop(project, solver, solver_name=..., physics=..., ...)` | Boucle export–solveur–plan d'adaptation–nouvelle génération |
-| `cancel()` / `reset_cancel()` | Annulation puis réarmement explicite de la session |
+| `cancel()` / `reset_cancel()` / `close()` | Annulation, réarmement ou fermeture du processus natif |
 | `load_result(directory)` | Réouverture d'un dossier natif persistant, sans recalcul |
 
 Les arguments optionnels après `project` sont nommés. Les méthodes de génération
@@ -77,10 +77,13 @@ renvoient un `MeshResult` avec `directory`, `project`, `report`, `mesh_file`,
 Le résultat d'une recherche contient les réglages effectivement retenus.
 
 Une instance sérialise ses appels. Pour des calculs indépendants parallèles,
-utiliser plusieurs instances et des dossiers de travail distincts. Chaque
-calcul natif est isolé dans un processus. Le client n'entretient pas encore
-un noyau CAO persistant ; les temps d'import/export restent à inclure dans
-l'évaluation d'un couplage fréquent.
+utiliser plusieurs instances et des dossiers de travail distincts. Le mode
+par défaut réutilise le processus Rust et le runtime Gmsh entre les appels.
+Le modèle CAO est reconstruit à chaque opération. Le bloc `with` ou l’appel
+`close()` libère le processus. Passer `persistent=False` pour ouvrir un
+processus par appel. L’aperçu et les copies CAO et projet sont facultatifs.
+`artifacts={"preview": True}` réactive l’aperçu pour les usages qui en ont
+besoin.
 
 ## Contrat d'échange avec le solveur
 
@@ -181,11 +184,11 @@ rapport indiquant l'arrêt. Les refus de projet ou de protocole lèvent notammen
 `ValueError`, les refus natifs `RuntimeError`, et un budget écoulé vérifié par
 la boucle `TimeoutError`.
 
-La stratégie native apparaît dans le plan : les maillages structurés sont
-régénérés globalement avec une discrétisation structurée conforme. Cela peut
-raffiner plus largement que les régions indiquées. Les domaines non structurés
-utilisent des champs de taille isotropes. La boucle ne prétend pas conserver
-localement des cellules si le noyau effectue une nouvelle génération globale.
+Le plan indique la stratégie native. Sur les plaques rectangulaires et boîtes
+compatibles, le noyau insère des plans de grille dans les intervalles touchés
+et régénère le bloc avec une discrétisation conforme. Les plans traversent
+le bloc. Les autres cas structurés conservent leur stratégie globale et les
+domaines non structurés utilisent des champs de taille isotropes.
 
 Exemple exécutable : [api_solver_loop.py](../examples/api_solver_loop.py).
 Son option `--demo` fournit des indicateurs **fictifs** pour vérifier les échanges ;

@@ -461,6 +461,13 @@ class AtelierWindow(QMainWindow):
         grid_hint.setObjectName("hint")
         grid_hint.setWordWrap(True)
         grid_form.addRow(grid_hint)
+        self.knots_hint = QLabel("Coordonnées de grille explicites conservées. Pour modifier les divisions ou les progressions, réinitialiser cette grille.")
+        self.knots_hint.setWordWrap(True)
+        grid_form.addRow(self.knots_hint)
+        self.reset_knots_button = QPushButton("Revenir aux divisions et progressions")
+        self.reset_knots_button.setObjectName("resetStructuredKnots")
+        self.reset_knots_button.clicked.connect(self.reset_structured_knots)
+        grid_form.addRow(self.reset_knots_button)
         layout.addWidget(self.structured_group)
         self.element_shape.currentIndexChanged.connect(self.update_mesh_controls)
         self.order.currentIndexChanged.connect(self.update_mesh_controls)
@@ -849,12 +856,27 @@ class AtelierWindow(QMainWindow):
         shape = self.element_shape.currentData()
         structured = shape in ("automatic", "quadrilateral", "hexahedron", "prism", "pyramid")
         self.structured_group.setEnabled(structured)
+        explicit = bool(self.project.get("mesh", {}).get("structured", {}).get("knots"))
+        self.knots_hint.setVisible(explicit)
+        self.reset_knots_button.setVisible(explicit)
+        self.use_divisions.setEnabled(not explicit)
+        for field in self.structured_divisions:
+            field.setEnabled(not explicit and self.use_divisions.isChecked())
+        for field in self.structured_grading:
+            field.setEnabled(not explicit)
         self.quadratic_layout.setEnabled(self.order.currentData() == 2)
         self.algorithm.setEnabled(not structured)
         self.recombine.setEnabled(False)
         if shape != "automatic" and not self._loading:
             self.recombine.setChecked(False)
         self.recombine.setVisible(self.recombine.isChecked())
+
+    def reset_structured_knots(self):
+        structured = self.project.get("mesh", {}).get("structured", {})
+        if "knots" in structured:
+            structured["divisions"] = [len(axis)-1 for axis in structured.pop("knots")]
+            structured["grading"] = [1., 1., 1.]
+        self.update_mesh_controls()
 
     def update_export_notes(self):
         notes = {
@@ -907,11 +929,13 @@ class AtelierWindow(QMainWindow):
         self.algorithm.setCurrentIndex(max(0, self.algorithm.findData(mesh.get("algorithm", "automatic"))))
         self.recombine.setChecked(bool(mesh.get("recombine", False)))
         structured = mesh.get("structured", {})
-        self.use_divisions.setChecked("divisions" in structured)
-        for field, number in zip(self.structured_divisions, structured.get("divisions", [1, 1, 1])):
+        self.use_divisions.setChecked("divisions" in structured or "knots" in structured)
+        effective = [len(axis)-1 for axis in structured["knots"]] if "knots" in structured else [1, 1, 1]
+        for field, number in zip(self.structured_divisions, structured.get("divisions", effective)):
             field.setValue(number)
         for field, number in zip(self.structured_grading, structured.get("grading", [1, 1, 1])):
             field.setValue(number)
+        self.update_mesh_controls()
         self.calculation_threads.setValue(mesh.get("threads", 1))
         self.max_elements.setValue(mesh.get("max_elements", 200000))
         self.repair_enabled.setChecked(bool(repair.get("enabled", False)))
@@ -971,7 +995,8 @@ class AtelierWindow(QMainWindow):
             geometry["outer"] = strict_json(self.polygon_outer.toPlainText())
             geometry["holes"] = strict_json(self.polygon_holes.toPlainText())
             geometry["thickness"] = self.geometry_fields["thickness"].value()
-        geometry["transform"] = {"translation": [field.value() for field in self.translation], "scale": self.scale.value()}
+        geometry["transform"] = {**project.get("geometry", {}).get("transform", {}),
+                                 "translation": [field.value() for field in self.translation], "scale": self.scale.value()}
         project["geometry"] = geometry
         project["units"] = {"input": self.input_units.currentData(), "internal": "m"}
         project["mesh"] = {**project.get("mesh", {}), "size": self.mesh_size.value(), "min_size": self.min_size.value(), "order": self.order.currentData(),
@@ -980,11 +1005,12 @@ class AtelierWindow(QMainWindow):
                            "element_shape": self.element_shape.currentData(), "quadratic_layout": self.quadratic_layout.currentData()}
         if self.element_shape.currentData() in ("automatic", "quadrilateral", "hexahedron", "prism", "pyramid"):
             structured = copy.deepcopy(project["mesh"].get("structured", {}))
-            structured["grading"] = [field.value() for field in self.structured_grading]
-            if self.use_divisions.isChecked():
-                structured["divisions"] = [field.value() for field in self.structured_divisions]
-            else:
-                structured.pop("divisions", None)
+            if "knots" not in structured:
+                structured["grading"] = [field.value() for field in self.structured_grading]
+                if self.use_divisions.isChecked():
+                    structured["divisions"] = [field.value() for field in self.structured_divisions]
+                else:
+                    structured.pop("divisions", None)
             project["mesh"]["structured"] = structured
         elif self.element_shape.currentData() != self.project.get("mesh", {}).get("element_shape", "automatic"):
             # A deliberate switch to a free-mesh family must not inherit a

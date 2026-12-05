@@ -56,10 +56,12 @@ jobs:
             exit 1
           fi
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          La rc12 intègre les optimisations de la rc7 amont pour les grilles structurées, les appels API successifs, les exports groupés, le réemploi des recettes et le raffinement conforme. [Périmètre et vérifications](https://github.com/$REPO/blob/$RELEASE_TAG/docs/OPTIMISATIONS_RC12.md)
+
           **Pour essayer dans Cast3M**, télécharger **$PREFIX-essai-Cast3M.zip**, extraire ses fichiers et ouvrir \`verifier.dgibi\` depuis le dossier de \`mesh.unv\`. Le résultat attendu est **417 nœuds et 60 hexaèdres quadratiques**.
 
           **Pour générer ses propres maillages**, choisir le ZIP Windows, Linux ou Mac correspondant à son processeur. Il contient le noyau Rust compilé. Python 3.11 à 3.13 et une connexion Internet pour la première installation sont nécessaires. Le ZIP sans nom de plateforme contient les sources.
 
           [Guide illustré](https://github.com/$REPO/blob/$RELEASE_TAG/docs/essai_cast3m/README.md) · [Retour d’essai Cast3M](https://github.com/$REPO/issues/new?template=retour_cast3m.yml) · [Tests des archives](https://github.com/$REPO/actions/runs/$TEST_RUN)
           NOTES
-          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — extrusions STEP et essai Cast3M" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — optimisations des grilles et des relances" --notes-file "$RUNNER_TEMP/notes.md"

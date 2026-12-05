@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "Recette rc6 de r\u00e9f\u00e9rence",
+  "mode": "planar",
+  "units": {
+    "input": "mm",
+    "internal": "m"
+  },
+  "geometry": {
+    "kind": "plate",
+    "width": 4.0,
+    "height": 3.0
+  },
+  "mesh": {
+    "size": 0.8,
+    "min_size": 0.1,
+    "algorithm": "automatic",
+    "order": 2,
+    "element_shape": "quadrilateral",
+    "quadratic_layout": "serendipity",
+    "structured": {
+      "divisions": [
+        8,
+        6,
+        1
+      ],
+      "grading": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "max_elements": 50000,
+    "threads": 1
+  },
+  "critical_zones": [],
+  "quality_policy": {
+    "minimum_quality": 0.05,
+    "poor_threshold": 0.2,
+    "strict": true
+  }
+}

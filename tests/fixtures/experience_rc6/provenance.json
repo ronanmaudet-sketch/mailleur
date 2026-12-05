@@ -1,0 +1,25 @@
+{
+  "origin": "Real mailleur-core 1.0.0-rc.6 execution, Gmsh 4.15.2 C ABI, Linux x86_64",
+  "source_binary_sha256": "6fc55472dd5a035c04956b133e8ba3f45b8c3ac31cd6f326586e98a678285ddf",
+  "operation": "learn",
+  "search": {
+    "max_trials": 1,
+    "epochs": 5,
+    "seed": 42
+  },
+  "accepted": true,
+  "element_type": "QUAD8",
+  "structured_divisions": [
+    8,
+    6,
+    1
+  ],
+  "context_id": "fc72a4d4d11149fc3c8bcf76468ef4de6986093126df02101dc1c004c2066380",
+  "files": {
+    "events.jsonl": "55fa0d605ca927404270b2c9a24b837130089447867aab1e4299d892d499d5e3",
+    "memory.json": "4bb1a7c347d834a518302be72de78e03c4e4e57cdc1f6b11b9ef97266f82a372",
+    "model.json": "7092d16fc7d3f3180c0872ac08377609df2e0bee963ecbe963d56416f4fef6b1",
+    "models/model-000001.json": "7092d16fc7d3f3180c0872ac08377609df2e0bee963ecbe963d56416f4fef6b1",
+    "reference_project.json": "7060d2a3fdd79aedbac190c2adb9adce0ad69008118345f1d4fe073694872c8a"
+  }
+}

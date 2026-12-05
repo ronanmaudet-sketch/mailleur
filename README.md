@@ -1,20 +1,20 @@
-# Atelier Mailleur — 1.0.0rc11
+# Atelier Mailleur — 1.0.0rc12
 
 Mailleur transforme des extrusions STEP compatibles en maillages hexaédriques pour le calcul par éléments finis. Son noyau Rust construit directement des quadrilatères en 2D et des hexaèdres en 3D, d’ordre 2 par défaut. Un projet peut être exécuté depuis l’interface de bureau, la ligne de commande ou l’API Python.
 
-**Télécharger Mailleur rc11 avec le noyau déjà compilé** — [Windows x64](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-Windows-x86_64.zip) · [Mac Apple Silicon](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-macOS-arm64.zip) · [Mac Intel](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-macOS-x86_64.zip) · [Linux x64](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-Linux-x86_64.zip)
+**Télécharger Mailleur rc12 avec le noyau déjà compilé** — [Windows x64](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc12/Mailleur-1.0.0-rc12-Windows-x86_64.zip) · [Mac Apple Silicon](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc12/Mailleur-1.0.0-rc12-macOS-arm64.zip) · [Mac Intel](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc12/Mailleur-1.0.0-rc12-macOS-x86_64.zip) · [Linux x64](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc12/Mailleur-1.0.0-rc12-Linux-x86_64.zip)
 
-Extraire tout le ZIP. Prévoir Python 3.11, 3.12 ou 3.13 et une connexion pour la première installation. Ouvrir le lanceur correspondant à son système. [Guide d’installation des archives](docs/TELECHARGEMENTS.md) · [Sources et sommes de contrôle](https://github.com/ronanmaudet-sketch/mailleur/releases/tag/v1.0.0-rc11)
+Extraire tout le ZIP. Prévoir Python 3.11, 3.12 ou 3.13 et une connexion pour la première installation. Ouvrir le lanceur correspondant à son système. [Guide d’installation des archives](docs/TELECHARGEMENTS.md) · [Sources et sommes de contrôle](https://github.com/ronanmaudet-sketch/mailleur/releases/tag/v1.0.0-rc12)
 
 ## Essayer le résultat dans Cast3M
 
-**[Télécharger l’essai Cast3M seul](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc11/Mailleur-1.0.0-rc11-essai-Cast3M.zip)**. Il suffit d’avoir Cast3M pour ouvrir le maillage fourni. Extraire le ZIP, ouvrir un terminal dans le dossier contenant `mesh.unv`, puis exécuter `castem26 verifier.dgibi` avec le lanceur Cast3M installé.
+**[Télécharger l’essai Cast3M seul](https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc12/Mailleur-1.0.0-rc12-essai-Cast3M.zip)**. Il suffit d’avoir Cast3M pour ouvrir le maillage fourni. Extraire le ZIP, ouvrir un terminal dans le dossier contenant `mesh.unv`, puis exécuter `castem26 verifier.dgibi` avec le lanceur Cast3M installé.
 
 ![Extrusion pentagonale STEP et maillage correspondant en cinq blocs hexaédriques](docs/essai_cast3m/step-vers-hexaedres.png)
 
 Le prisme pentagonal ci-dessus donne **60 hexaèdres quadratiques et 417 nœuds**. Après import, le script affiche ces effectifs et le message `IMPORT_MAILLEUR_OK`. Le guide explique aussi comment repartir du STEP et reproduire le maillage. [Pièce, commandes et résultat attendu](docs/essai_cast3m/README.md) · [Indiquer si le maillage s’est ouvert sur ton poste](https://github.com/ronanmaudet-sketch/mailleur/issues/new?template=retour_cast3m.yml)
 
-La reconnaissance STEP couvre les extrusions à section polygonale strictement convexe, à faces planes et sans trou. Le dossier d’essai précise les versions vérifiées. [Géométries compatibles](docs/IMPORTS_NATIFS.md) · [API Python](docs/API_ET_COUPLAGE_SOLVEURS.md) · [Optimisations et essais de la rc11](verification/rc11/README.md) · [Traction dans Cast3M](examples/cast3m_pilot/README.md)
+La reconnaissance STEP couvre les extrusions à section polygonale strictement convexe, à faces planes et sans trou. Le dossier d’essai précise les versions vérifiées. [Géométries compatibles](docs/IMPORTS_NATIFS.md) · [API Python](docs/API_ET_COUPLAGE_SOLVEURS.md) · [Optimisations intégrées dans la rc12](docs/OPTIMISATIONS_RC12.md) · [Mesures de la rc11](verification/rc11/README.md) · [Traction dans Cast3M](examples/cast3m_pilot/README.md)
 
 Les mesures de la [rc9 par subdivision](https://github.com/ronanmaudet-sketch/mailleur/tree/v1.0.0-rc9) et les rapports Linux de la rc6 amont ci-dessous identifient leurs propres versions. Les capacités d’import et d’export de la version directe figurent dans son [guide des limites](docs/LIMITES.md). Le code du projet est distribué sous [GPLv3 ou ultérieure](LICENSE).
 

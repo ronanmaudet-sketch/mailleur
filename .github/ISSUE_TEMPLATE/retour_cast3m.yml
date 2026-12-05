@@ -34,7 +34,7 @@ body:
     attributes:
       label: Système et versions de Mailleur et de Cast3M
       description: Indique les versions que tu connais.
-      placeholder: Par exemple macOS sur Apple Silicon, Mailleur rc11, Cast3M 2026.0
+      placeholder: Par exemple macOS sur Apple Silicon, Mailleur rc12, Cast3M 2026.0
   - type: textarea
     id: retour
     attributes:

@@ -84,8 +84,8 @@ class OptimizedNativeTransport(unittest.TestCase):
         project = json.loads((Path(__file__).resolve().parents[1] / "examples/direct_quad.json").read_text())
         project["mesh"]["structured"]["grading"][0] = 1.4
         project["quality_policy"] = {"minimum_quality": .65, "poor_threshold": .65, "strict": True}
-        client = MeshingClient(self.root / "api")
-        self.addCleanup(client.cancel)
+        client = MeshingClient(self.root / "api", artifacts={"preview": True})
+        self.addCleanup(client.close)
         with self.assertRaisesRegex(RuntimeError, "qualité"):
             client.generate(project)
         rejected = client._session.last_attempt_directory

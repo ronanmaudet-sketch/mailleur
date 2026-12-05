@@ -127,6 +127,23 @@ def normalize_project(project: dict) -> dict:
                     or any(isinstance(number, bool) or not isinstance(number, (int, float))
                            or not math.isfinite(number) or number <= 0 for number in grading)):
                 raise ValueError("structured.grading doit contenir trois rapports finis strictement positifs")
+        if "knots" in structured:
+            knots = structured["knots"]
+            if (not isinstance(knots, list) or len(knots) != 3
+                    or any(not isinstance(axis, list) or not 2 <= len(axis) <= 2001
+                           or any(isinstance(x, bool) or not isinstance(x, (int, float))
+                                  or not math.isfinite(x) for x in axis)
+                           or axis[0] != 0 or axis[-1] != 1
+                           or any(b <= a for a, b in zip(axis, axis[1:]))
+                           for axis in knots)):
+                raise ValueError("structured.knots doit contenir trois axes strictement croissants de 0 à 1 (2 à 2001 valeurs)")
+            effective = [len(axis) - 1 for axis in knots]
+            if "divisions" in structured and structured["divisions"] != effective:
+                raise ValueError("structured.divisions doit correspondre aux longueurs de knots")
+            if "grading" in structured and structured["grading"] != [1, 1, 1]:
+                raise ValueError("Avec knots, structured.grading doit être unitaire")
+            if data["mode"] != "volume" and geometry["kind"] != "box" and effective[2] != 1:
+                raise ValueError("Une surface ouverte demande un seul intervalle Z")
     for key, default, maximum in (("smoothing", 1, 100), ("curvature_elements", 16, 100)):
         if key in mesh and (type(mesh[key]) is not int or not 0 <= mesh[key] <= maximum):
             raise ValueError(f"mesh.{key} doit être un entier de 0 à {maximum}")
@@ -220,6 +237,13 @@ def _normalize_learning_controls(data):
             learning.setdefault(key, default)
             if type(learning[key]) is not bool:
                 raise ValueError(f"learning.{key} doit être vrai ou faux")
+        if "mode" in learning and learning["mode"] not in ("search", "reuse_if_admissible"):
+            raise ValueError("learning.mode doit être search ou reuse_if_admissible")
+        for key, maximum in (("training_min_new_examples", 100000), ("index_checkpoint_every", 64)):
+            if key in learning and (type(learning[key]) is not int or not 1 <= learning[key] <= maximum):
+                raise ValueError(f"learning.{key} doit être un entier de 1 à {maximum}")
+        if "force_training" in learning and type(learning["force_training"]) is not bool:
+            raise ValueError("learning.force_training doit être vrai ou faux")
 
 
 def default_examples() -> list[dict]:

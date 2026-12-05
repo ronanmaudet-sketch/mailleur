@@ -175,11 +175,14 @@
         small_faces: $("repair-small-faces").checked, make_solids: $("repair-make-solids").checked },
     };
     if (["automatic", "quadrilateral", "hexahedron", "prism", "pyramid"].includes(project.mesh.element_shape)) {
-      const structured = { ...(project.mesh.structured || {}),
-        grading: ["x", "y", "z"].map((axis) => value(`mesh-grading-${axis}`, `Progression ${axis}`, { min: Number.EPSILON })) };
+      const structured = { ...(project.mesh.structured || {}) };
+      if (!structured.knots) {
+        structured.grading =
+          ["x", "y", "z"].map((axis) => value(`mesh-grading-${axis}`, `Progression ${axis}`, { min: Number.EPSILON }));
       if ($("mesh-use-divisions").checked) {
         structured.divisions = ["x", "y", "z"].map((axis) => value(`mesh-divisions-${axis}`, `Divisions ${axis}`, { integer: true, min: 1, max: 2000 }));
       } else delete structured.divisions;
+      }
       project.mesh.structured = structured;
     } else if (project.mesh.element_shape !== (state.baseProject.mesh?.element_shape ?? "automatic")) {
       delete project.mesh.structured;
@@ -248,7 +251,14 @@
     $("structured-settings").hidden = !structured;
     $("mesh-algorithm").disabled = structured;
     $("mesh-quadratic-layout").disabled = $("mesh-order").value !== "2";
-    for (const axis of ["x", "y", "z"]) $("mesh-divisions-" + axis).disabled = !structured || !$("mesh-use-divisions").checked;
+    const explicitKnots = Boolean(state.baseProject.mesh?.structured?.knots);
+    $("structured-knots-note").hidden = !explicitKnots;
+    $("structured-knots-reset").hidden = !explicitKnots;
+    $("mesh-use-divisions").disabled = explicitKnots;
+    for (const axis of ["x", "y", "z"]) {
+      $("mesh-divisions-" + axis).disabled = !structured || explicitKnots || !$("mesh-use-divisions").checked;
+      $("mesh-grading-" + axis).disabled = explicitKnots;
+    }
     $("import-empty").hidden = kind !== "import" || Boolean(state.preview);
     if (kind === "import") {
       $("import-empty").querySelector("h2").textContent = state.uploadId ? "Géométrie importée" : "Une pièce à explorer";
@@ -279,9 +289,9 @@
       "repair-tolerance": r.tolerance ?? 1e-7 };
     for (const [id, val] of Object.entries(map)) $(id).value = val;
     $("mesh-recombine").checked = Boolean(m.recombine);
-    $("mesh-use-divisions").checked = Boolean(m.structured?.divisions);
+    $("mesh-use-divisions").checked = Boolean(m.structured?.divisions || m.structured?.knots);
     ["x", "y", "z"].forEach((axis, index) => {
-      $("mesh-divisions-" + axis).value = m.structured?.divisions?.[index] ?? 1;
+      $("mesh-divisions-" + axis).value = m.structured?.divisions?.[index] ?? (m.structured?.knots?.[index]?.length - 1 || 1);
       $("mesh-grading-" + axis).value = m.structured?.grading?.[index] ?? 1;
     });
     $("repair-enabled").checked = Boolean(r.enabled);
@@ -854,6 +864,11 @@
     $("help-button").addEventListener("click", () => $("help-dialog").showModal());
     document.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
     document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } }));
+    $("structured-knots-reset").addEventListener("click", () => {
+      const grid = state.baseProject.mesh.structured;
+      grid.divisions = grid.knots.map((axis) => axis.length - 1); grid.grading = [1, 1, 1];
+      delete grid.knots; updateVisibility();
+    });
     $("export-button").addEventListener("click", () => exportResult()); $("bundle-button").addEventListener("click", () => exportResult(true));
     $("train-button").addEventListener("click", trainGuide);
     $("training-cancel").addEventListener("click", async () => { if (!state.trainingJob) return; try { await request(`/api/jobs/${encodeURIComponent(state.trainingJob)}/cancel`, { method: "POST", data: {} }); } catch (error) { showError(error); } });

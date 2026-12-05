@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import shutil
 import signal
 import subprocess
@@ -74,12 +75,20 @@ def native_project(project):
 
 
 class NativeSession:
-    def __init__(self, workspace: Path, timeout=300, *, load_preview=True):
+    def __init__(self, workspace: Path, timeout=300, *, persistent=False, artifacts=None, load_preview=True):
         self.workspace = Path(workspace).expanduser().resolve()
         (self.workspace / "native").mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
         self.load_preview = load_preview
+        if type(persistent) is not bool:
+            raise ValueError("persistent doit être vrai ou faux")
+        self.persistent = persistent
+        self.artifacts = self._artifact_policy(artifacts)
         self._process = None
+        self._worker_process = None
+        self._worker_log = None
+        self._worker_messages = None
+        self.last_call_timings = {}
         self._cancelled = threading.Event()
         self._lock = threading.Lock()
         self.last_directory = None
@@ -87,6 +96,111 @@ class NativeSession:
 
     def cancel(self):
         self._cancelled.set()
+
+    @staticmethod
+    def _artifact_policy(value):
+        if value is None:
+            return None
+        if not isinstance(value, dict) or any(k not in {"preview", "replay", "state", "geometry", "project"}
+                                               or type(v) is not bool for k, v in value.items()):
+            raise ValueError("artifacts attend les booléens preview, replay, state, geometry, project")
+        return dict(value)
+
+    @staticmethod
+    def _stop_process(process):
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+
+    def _stop_worker(self):
+        process, self._worker_process = self._worker_process, None
+        self._stop_process(process)
+        if process is not None:
+            for stream in (process.stdin, process.stdout):
+                if stream is not None:
+                    stream.close()
+        log, self._worker_log = self._worker_log, None
+        if log is not None:
+            log.close()
+        self._worker_messages = None
+
+    def close(self):
+        """Release an idle persistent worker; an active operation is cancelled."""
+        self._cancelled.set()
+        self._stop_worker()
+
+    def __del__(self):
+        try:
+            self._stop_worker()
+        except Exception:
+            pass
+
+    def _ensure_worker(self):
+        if self._worker_process is not None and self._worker_process.poll() is None:
+            return self._worker_process, self._worker_messages
+        self._stop_worker()
+        self._worker_log = (self.workspace / "native" / "worker.log").open("a", encoding="utf-8")
+        process = subprocess.Popen([str(core_path()), "--worker"], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=self._worker_log,
+                                   text=True, encoding="utf-8", bufsize=1)
+        messages = queue.Queue()
+        self._worker_process, self._worker_messages = process, messages
+        def receive():
+            try:
+                for line in process.stdout:
+                    messages.put(line)
+            except (OSError, ValueError):
+                pass
+            finally:
+                messages.put(None)
+        threading.Thread(target=receive, name="mailleur-worker-jsonl", daemon=True).start()
+        return process, messages
+
+    def _persistent_call(self, request, directory, started):
+        process, messages = self._ensure_worker()
+        self._process = process
+        identifier = uuid.uuid4().hex
+        try:
+            process.stdin.write(json.dumps({"id": identifier, "request": request},
+                                           ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
+            process.stdin.flush()
+            while True:
+                if self._cancelled.is_set() or time.monotonic() - started > self.timeout:
+                    self._stop_worker()
+                    if self._cancelled.is_set():
+                        raise RuntimeError("Traitement annulé")
+                    raise RuntimeError("Délai maximal atteint. Réduire la densité du maillage ou simplifier la sélection.")
+                try:
+                    line = messages.get(timeout=.02)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    if self._cancelled.is_set():
+                        raise RuntimeError("Traitement annulé")
+                    raise RuntimeError("Le processus Rust persistant s'est arrêté ; la prochaine requête ouvrira une nouvelle session")
+                response = strict_json(line)
+                if not isinstance(response, dict) or response.get("id") != identifier:
+                    raise RuntimeError("Réponse JSONL native incohérente")
+                atomic_write(directory / "native.log", line)
+                if not response.get("ok"):
+                    raise RuntimeError(response.get("error", "Le noyau Rust a refusé le traitement"))
+                self.last_call_timings = {"transport_seconds": time.monotonic() - started,
+                                          "persistent": True, "worker_pid": process.pid}
+                return
+        except (BrokenPipeError, OSError, ValueError) as error:
+            self._stop_worker()
+            if self._cancelled.is_set():
+                raise RuntimeError("Traitement annulé") from error
+            raise RuntimeError(f"Transport natif interrompu : {error}") from error
+        except RuntimeError:
+            # Discard even an operation-level failure: the next request always
+            # starts from a known native state and cannot consume stale output.
+            self._stop_worker()
+            raise
 
     def _call(self, request, directory, *, needs_gmsh=True):
         if not self._lock.acquire(blocking=False):
@@ -102,6 +216,8 @@ class NativeSession:
                                 json.dumps(request, ensure_ascii=False, allow_nan=False,
                                            separators=(",", ":")) + "\n")
             started = time.monotonic()
+            if self.persistent:
+                return self._persistent_call(request, directory, started)
             with (directory / "native.log").open("w", encoding="utf-8") as stream:
                 process = subprocess.Popen([str(core_path()), "--request", str(file)], stdout=stream, stderr=subprocess.STDOUT)
                 self._process = process
@@ -126,15 +242,20 @@ class NativeSession:
                             message = payload["error"]; break
                     except ValueError: pass
                 raise RuntimeError(message)
+            self.last_call_timings = {"transport_seconds": time.monotonic() - started, "persistent": False,
+                                      "worker_pid": process.pid}
         finally:
             self._process = None
             self._lock.release()
 
     def _run(self, operation, project, source=None, previous_directory=None, use_advisor=False, extra_request=None):
+        started = time.monotonic()
         project = native_project(project)
         directory = self.workspace / "native" / uuid.uuid4().hex
         directory.mkdir()
         request = {"operation": operation, "project": project, "output_dir": str(directory)}
+        if self.artifacts is not None:
+            request["artifacts"] = dict(self.artifacts)
         if extra_request:
             request.update(extra_request)
         if use_advisor:
@@ -179,8 +300,9 @@ class NativeSession:
         self._call(request, directory)
         report = strict_json((directory / "report.json").read_bytes())
         result = {"report": report, "directory": str(directory)}
+        preview_file = directory / "preview.json"
         if self.load_preview:
-            result["preview"] = strict_json((directory / "preview.json").read_bytes())
+            result["preview"] = strict_json(preview_file.read_bytes()) if preview_file.is_file() else None
         if operation == "learn":
             chosen = report.get("experience", {}).get("chosen_project")
             if not isinstance(chosen, dict):
@@ -190,6 +312,10 @@ class NativeSession:
             write_json(directory / "session.json", {"project": chosen, "source": relative_source,
                        "operation": operation, "created_at": datetime.now(timezone.utc).isoformat()})
             write_json(directory / "report.json", report)
+        report.setdefault("timings", {})["session_seconds"] = time.monotonic() - started
+        report["timings"]["python_scope"] = "through_response_and_preview_parsing_excluding_final_timing_record"
+        report["timings"]["transport"] = dict(self.last_call_timings)
+        write_json(directory / "report.json", report)
         self.last_directory = directory
         return result
 
@@ -245,7 +371,11 @@ class NativeSession:
         if learning.get("enabled", False):
             return self.learn(project, source, max_trials=learning.get("max_trials", 12),
                               epochs=learning.get("epochs", 100), use_memory=learning.get("use_memory", True),
-                              max_seconds=learning.get("max_seconds", 240))
+                              max_seconds=learning.get("max_seconds", 240),
+                              mode=learning.get("mode", "search"),
+                              training_min_new_examples=learning.get("training_min_new_examples", 1),
+                              force_training=learning.get("force_training", False),
+                              index_checkpoint_every=learning.get("index_checkpoint_every", 16))
         result = self._run("mesh", project, source, use_advisor=use_advisor)
         if use_advisor and "advisor" not in result["report"]:
             result["report"]["warnings"] = list(result["report"].get("warnings", [])) + [
@@ -254,7 +384,8 @@ class NativeSession:
         return result
 
     def learn(self, project, source=None, *, max_trials=12, epochs=100, seed=42,
-              use_memory=True, max_seconds=240, memory_dir=None):
+              use_memory=True, max_seconds=240, memory_dir=None, mode="search",
+              training_min_new_examples=1, force_training=False, index_checkpoint_every=16):
         """Search and learn in Rust on this actual geometry, retaining validated recipes."""
         for name, value, maximum in (("max_trials", max_trials, 64), ("epochs", epochs, 200),
                                       ("max_seconds", max_seconds, 86400)):
@@ -264,13 +395,23 @@ class NativeSession:
             raise ValueError("seed doit être un entier de 0 à 4294967295")
         if type(use_memory) is not bool:
             raise ValueError("use_memory doit être vrai ou faux")
+        if mode not in {"search", "reuse_if_admissible"}:
+            raise ValueError("mode doit être search ou reuse_if_admissible")
+        for name, value, maximum in (("training_min_new_examples", training_min_new_examples, 100000),
+                                     ("index_checkpoint_every", index_checkpoint_every, 64)):
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise ValueError(f"{name} doit être un entier de 1 à {maximum}")
+        if type(force_training) is not bool:
+            raise ValueError("force_training doit être vrai ou faux")
         project = native_project(project)
         project.setdefault("quality_policy", {"minimum_quality": .05, "poor_threshold": .2, "strict": True})
         memory = Path(memory_dir).expanduser().resolve() if memory_dir is not None else self.workspace / EXPERIENCE_DIRECTORY
         extra = {
             "memory_dir": str(memory),
             "search": {"max_trials": max_trials, "epochs": epochs, "seed": seed,
-                       "use_memory": use_memory, "max_seconds": max_seconds},
+                       "use_memory": use_memory, "max_seconds": max_seconds, "mode": mode,
+                       "training_min_new_examples": training_min_new_examples,
+                       "force_training": force_training, "index_checkpoint_every": index_checkpoint_every},
         }
         corpus_model = self.workspace / "models" / "corpus.json"
         if corpus_model.is_file():
@@ -359,7 +500,11 @@ class NativeSession:
 
     def export(self, directory: Path, output: Path, format_name: str, units="mm", planar=False):
         from .formats import FORMATS
+        import tempfile
+        started = time.perf_counter()
         if units not in UNITS: raise ValueError("Unité d'export inconnue")
+        if format_name not in (*FORMATS, "bundle", "all", "zip"):
+            raise ValueError("Format d'export inconnu")
         directory, output = Path(directory).resolve(), Path(output).expanduser().resolve()
         source = directory / "mesh.msh"
         if not source.is_file(): raise ValueError("Ce traitement ne contient pas de maillage à exporter")
@@ -370,27 +515,41 @@ class NativeSession:
             raise ValueError("Le maillage ne respecte pas les critères de qualité ; corriger ou relancer l'apprentissage avant l'export")
         export_dir = directory / ("export_" + uuid.uuid4().hex)
         export_dir.mkdir()
-        scaled = export_dir / "scaled.msh"
-        self._call({"operation": "rescale", "source_mesh": str(source), "output_mesh": str(scaled), "factor": 1.0 / UNITS[units]}, export_dir)
+        factor = 1.0 / UNITS[units]
+        conversion_performed = factor != 1.0
+        scaled = source
+        if conversion_performed:
+            scaled = export_dir / "scaled.msh"
+            self._call({"operation": "rescale", "source_mesh": str(source), "output_mesh": str(scaled), "factor": factor}, export_dir)
+        unit_metadata = {"internal": "m", "export": units, "coordinate_factor": factor,
+                         "conversion_backend": "rust", "conversion_performed": conversion_performed}
         if format_name in ("bundle", "all", "zip"):
             result = self._convert(scaled, export_dir / "formats", "bundle", planar, export_dir)
             if output.suffix.lower() != ".zip": output = output / "maillage_exports.zip"
             output.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(export_dir / "formats" / result["archive"], output)
-            with zipfile.ZipFile(output, "a", zipfile.ZIP_DEFLATED) as bundle:
-                bundle.writestr("units.json", json.dumps({"internal": "m", "export": units, "coordinate_factor": 1.0 / UNITS[units], "conversion_backend": "rust"}, indent=2))
-                bundle.write(directory / "report.json", "quality_report_internal_SI.json")
+            descriptor, temporary = tempfile.mkstemp(prefix=".export_", suffix=".zip", dir=output.parent)
+            os.close(descriptor)
+            temporary = Path(temporary)
+            try:
+                shutil.copyfile(export_dir / "formats" / result["archive"], temporary)
+                with zipfile.ZipFile(temporary, "a", zipfile.ZIP_DEFLATED) as bundle:
+                    bundle.writestr("units.json", json.dumps(unit_metadata, indent=2))
+                    bundle.write(directory / "report.json", "quality_report_internal_SI.json")
+                os.replace(temporary, output)
+            finally:
+                temporary.unlink(missing_ok=True)
             result["file"] = str(output)
         else:
-            if format_name not in FORMATS: raise ValueError("Format d'export inconnu")
             extension = FORMATS[format_name]["extension"]
             target = output if output.suffix.lower() == extension else output / ("mesh" + extension)
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.resolve() == source: raise ValueError("L'export doit être distinct du maillage interne")
             result = self._convert(scaled, target, format_name, planar, export_dir)
             result["file"] = str(target)
-            write_json(target.with_name(target.name + ".units.json"), {"internal": "m", "export": units, "coordinate_factor": 1.0 / UNITS[units], "conversion_backend": "rust"})
+            write_json(target.with_name(target.name + ".units.json"), unit_metadata)
         result["units"] = units
         result["coordinate_conversion_backend"] = "rust"
+        result["coordinate_conversion_performed"] = conversion_performed
+        result["export_seconds"] = time.perf_counter() - started
         write_json(export_dir / "export_report.json", result)
         return result

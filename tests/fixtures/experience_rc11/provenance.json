@@ -1,0 +1,27 @@
+{
+  "origin": "Ex\u00e9cution r\u00e9elle mailleur-core 1.0.0-rc.11 sur Mac Apple Silicon, ABI C Gmsh 4.15.2",
+  "source_revision": "086b80378ce8db0cddfc8301e48747ca867abc9e",
+  "source_binary_sha256": "64684f58ca7d2cbbf6dc7d0b29e2437179c3301542748880e1e771ca8b829c50",
+  "operation": "learn",
+  "search": {
+    "max_trials": 1,
+    "epochs": 5,
+    "seed": 42
+  },
+  "accepted": true,
+  "element_policy": "direct_quad_hex",
+  "element_type": "QUAD8",
+  "structured_divisions": [
+    8,
+    6,
+    1
+  ],
+  "context_id": "14869e78a9132888309b98e1b28da035f628b41a63b7e4eb8ae10839b18195a2",
+  "files": {
+    "events.jsonl": "323ba9d7b0723c762d9391f3835ce0940efb0eafd41e61b97c8b1d46b92a7bcf",
+    "memory.json": "d4280686503b6a54f6ee47a8e7d7b344666cd90d57e8cc1ccf21cb66e8086f10",
+    "model.json": "59a5dd57e28274787268a6b9ecc13af3e417279137b178c9addbea2f107052ef",
+    "models/model-000001.json": "59a5dd57e28274787268a6b9ecc13af3e417279137b178c9addbea2f107052ef",
+    "reference_project.json": "a103f4e71bb5455551396e5595a8e4d492de3238fa86dab933d3889b6e7f7dec"
+  }
+}

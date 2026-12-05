@@ -6,6 +6,7 @@
 //! when a saved network is resumed. The complete training history is replayed.
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const INPUTS: usize = crate::representation::INPUTS;
@@ -27,6 +28,54 @@ pub struct Example {
 pub struct SelectionCase {
     pub group: String,
     pub candidates: Vec<usize>,
+}
+
+/// Training is amortized over new effective labels, never over journal writes.
+/// The full replay and the fixed geometry hold-out still apply to every update.
+#[derive(Debug)]
+pub struct UpdateOutcome {
+    pub model: Value,
+    pub diagnostics: Value,
+    pub trained: bool,
+}
+
+fn row_fingerprint(example: &Example) -> String {
+    let mut state = Sha256::new();
+    state.update(crate::representation::SCHEMA.as_bytes());
+    state.update((example.group.len() as u64).to_le_bytes());
+    state.update(example.group.as_bytes());
+    for value in example
+        .features
+        .iter()
+        .chain(std::iter::once(&example.target))
+    {
+        // Signed zero carries no different numerical meaning for this model.
+        state.update((if *value == 0. { 0. } else { *value }).to_le_bytes());
+    }
+    format!("{:x}", state.finalize())
+}
+
+fn dataset_fingerprint(
+    rows: &[String],
+    cases: &[SelectionCase],
+    training: &BTreeSet<String>,
+    validation: &BTreeSet<String>,
+    split_seed: u64,
+) -> String {
+    // Order affects SGD, floating-point sums and equal-budget recipe selection.
+    // Deliberately exclude attempts, timestamps, names and quality diagnostics.
+    let cases: Vec<_> = cases
+        .iter()
+        .map(|case| (&case.group, &case.candidates))
+        .collect();
+    let data = json!({"schema":"atelier.effective_replay.v1",
+        "feature_schema":crate::representation::SCHEMA,"model_schema":SCHEMA,
+        "rows":rows,"selection_cases":cases,"training_groups":training,
+        "validation_groups":validation,"partition_seed":split_seed});
+    format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&data).expect("finite replay provenance"))
+    )
 }
 
 #[derive(Clone)]
@@ -454,6 +503,7 @@ pub fn update(
     update_with_selection(existing, examples, &cases, epochs, seed)
 }
 
+#[cfg(test)]
 pub fn update_with_selection(
     existing: Option<&Value>,
     examples: &[Example],
@@ -461,6 +511,19 @@ pub fn update_with_selection(
     epochs: usize,
     seed: u64,
 ) -> Result<Value, String> {
+    update_amortized(existing, examples, selection_cases, epochs, seed, 1, false)
+        .map(|outcome| outcome.model)
+}
+
+pub fn update_amortized(
+    existing: Option<&Value>,
+    examples: &[Example],
+    selection_cases: &[SelectionCase],
+    epochs: usize,
+    seed: u64,
+    min_new_examples: usize,
+    force: bool,
+) -> Result<UpdateOutcome, String> {
     if !(1..=200).contains(&epochs) {
         return Err("Les passages d'apprentissage doivent être compris entre 1 et 200".into());
     }
@@ -514,6 +577,55 @@ pub fn update_with_selection(
     };
     let (training_groups, validation_groups) =
         partition(&groups, previous_training, previous_validation, split_seed)?;
+    if !(1..=100_000).contains(&min_new_examples) {
+        return Err("Le lot de nouvelles expériences doit être compris entre 1 et 100000".into());
+    }
+    let row_fingerprints: Vec<_> = examples.iter().map(row_fingerprint).collect();
+    let fingerprint = dataset_fingerprint(
+        &row_fingerprints,
+        selection_cases,
+        &training_groups,
+        &validation_groups,
+        split_seed,
+    );
+    let previous_rows: BTreeSet<&str> = existing
+        .filter(|_| warm_started)
+        .and_then(|value| value["training_row_fingerprints"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let unique_rows: BTreeSet<_> = row_fingerprints.iter().map(String::as_str).collect();
+    let new_examples = unique_rows.difference(&previous_rows).count();
+    let unchanged =
+        warm_started && existing.is_some_and(|value| value["dataset_fingerprint"] == fingerprint);
+    // A model without this provenance (including rc6) is updated once to create
+    // it. Never trust counters or a compatible width as evidence of equality.
+    let known_provenance = warm_started
+        && existing.is_some_and(|value| {
+            value["dataset_fingerprint"].is_string()
+                && value["training_row_fingerprints"].is_array()
+        });
+    let skip = if !force && unchanged {
+        Some("unchanged_effective_dataset")
+    } else if !force && known_provenance && new_examples > 0 && new_examples < min_new_examples {
+        Some("awaiting_new_example_batch")
+    } else {
+        None
+    };
+    let mut diagnostics = json!({"schema":"atelier.training_update.v1",
+        "trained":skip.is_none(),"skip_reason":skip,"effective_dataset_fingerprint":fingerprint,
+        "unique_effective_examples":unique_rows.len(),"new_effective_examples":new_examples,
+        "min_new_examples":min_new_examples,"force_training":force,
+        "requested_epochs":epochs,"executed_epochs":if skip.is_none(){epochs}else{0},
+        "full_replay_preserved":true,"fixed_geometry_holdout_preserved":true});
+    if skip.is_some() {
+        return Ok(UpdateOutcome {
+            model: existing.unwrap().clone(),
+            diagnostics,
+            trained: false,
+        });
+    }
     let mut training = Vec::new();
     let mut validation = Vec::new();
     for (i, example) in examples.iter().enumerate() {
@@ -621,7 +733,7 @@ pub fn update_with_selection(
     for example in examples {
         *counts.entry(example.group.clone()).or_insert(0usize) += 1;
     }
-    Ok(json!({
+    let learned = json!({
         "schema": SCHEMA,
         "schema_version": 3,
         "feature_schema": crate::representation::SCHEMA,
@@ -642,6 +754,8 @@ pub fn update_with_selection(
         "selected_epoch": best_epoch,
         "seed": seed,
         "partition_seed": split_seed,
+        "dataset_fingerprint": fingerprint,
+        "training_row_fingerprints": row_fingerprints,
         "total_examples": examples.len(),
         "training_examples": training.len(),
         "validation_examples": validation.len(),
@@ -665,7 +779,13 @@ pub fn update_with_selection(
         "deployment_reason": if groups.len() < 3 {"at_least_three_geometry_context_groups_required"} else if !improvement.is_some_and(|value| value > REQUIRED_IMPROVEMENT) {"no_validated_improvement_over_constant_baseline"} else if !selection_enabled {"no_validated_equal_budget_selection_gain"} else {"held_out_mse_and_selection_improvement"},
         "validation_note": "Groupes de validation exclus des gradients et utilisés pour sélectionner les poids ; ce contrôle ne constitue pas un essai industriel indépendant.",
         "network": best.value(),
-    }))
+    });
+    diagnostics["warm_started"] = json!(warm_started);
+    Ok(UpdateOutcome {
+        model: learned,
+        diagnostics,
+        trained: true,
+    })
 }
 
 /// Return a ranking prediction only when a valid held-out comparison enables it.
@@ -776,6 +896,114 @@ mod tests {
         assert_eq!(model["deploy_enabled"], false);
         assert_eq!(model["training_groups"].as_array().unwrap().len(), 2);
         assert!(predict(&model, &rows[0].features).is_none());
+    }
+
+    fn cases(rows: &[Example]) -> Vec<SelectionCase> {
+        let mut grouped = BTreeMap::<String, Vec<usize>>::new();
+        for (index, row) in rows.iter().enumerate() {
+            grouped.entry(row.group.clone()).or_default().push(index);
+        }
+        grouped
+            .into_iter()
+            .map(|(group, candidates)| SelectionCase { group, candidates })
+            .collect()
+    }
+
+    #[test]
+    fn identical_replay_skips_gradients_and_preserves_the_exact_model() {
+        let rows = examples(&["one", "two", "three"]);
+        let first = update(None, &rows, 20, 42).unwrap();
+        let repeated =
+            update_amortized(Some(&first), &rows, &cases(&rows), 100, 951, 1, false).unwrap();
+        assert!(!repeated.trained);
+        assert_eq!(repeated.model, first);
+        assert_eq!(
+            repeated.diagnostics["skip_reason"],
+            "unchanged_effective_dataset"
+        );
+        assert_eq!(repeated.diagnostics["executed_epochs"], 0);
+        assert_eq!(repeated.diagnostics["new_effective_examples"], 0);
+        let forced =
+            update_amortized(Some(&first), &rows, &cases(&rows), 20, 951, 1, true).unwrap();
+        assert!(forced.trained);
+        assert_eq!(forced.model["revision"], 2);
+        assert_eq!(forced.model["partition_seed"], first["partition_seed"]);
+    }
+
+    #[test]
+    fn pending_novelty_accumulates_against_last_trained_dataset_with_full_replay() {
+        let mut rows = examples(&["one", "two", "three"]);
+        let first = update(None, &rows, 20, 42).unwrap();
+        rows[0].target = 0.11;
+        let pending =
+            update_amortized(Some(&first), &rows, &cases(&rows), 20, 42, 2, false).unwrap();
+        assert!(!pending.trained);
+        assert_eq!(pending.model, first);
+        assert_eq!(pending.diagnostics["new_effective_examples"], 1);
+        rows[1].features[8] = 0.123;
+        let resumed =
+            update_amortized(Some(&pending.model), &rows, &cases(&rows), 20, 19, 2, false).unwrap();
+        assert!(resumed.trained);
+        assert_eq!(resumed.diagnostics["new_effective_examples"], 2);
+        assert_eq!(resumed.model["total_examples"], rows.len());
+        assert_eq!(resumed.model["training_groups"], first["training_groups"]);
+        assert_eq!(
+            resumed.model["validation_groups"],
+            first["validation_groups"]
+        );
+        for (group, error) in resumed.model["mse_by_group"].as_object().unwrap() {
+            assert!(
+                error.as_f64().unwrap()
+                    <= resumed.model["previous_mse_by_group"][group]
+                        .as_f64()
+                        .unwrap()
+                        + 1e-12
+            );
+        }
+    }
+
+    #[test]
+    fn provenance_includes_selection_order_and_group_split_not_only_row_count() {
+        let rows = examples(&["one", "two", "three"]);
+        let first = update(None, &rows, 10, 42).unwrap();
+        let mut changed_cases = cases(&rows);
+        changed_cases[0].candidates.reverse();
+        let changed =
+            update_amortized(Some(&first), &rows, &changed_cases, 10, 42, 50, false).unwrap();
+        assert!(changed.trained);
+        assert_ne!(
+            changed.model["dataset_fingerprint"],
+            first["dataset_fingerprint"]
+        );
+        let mut missing_provenance = first.clone();
+        missing_provenance
+            .as_object_mut()
+            .unwrap()
+            .remove("dataset_fingerprint");
+        assert!(
+            update_amortized(
+                Some(&missing_provenance),
+                &rows,
+                &cases(&rows),
+                10,
+                42,
+                50,
+                false
+            )
+            .unwrap()
+            .trained
+        );
+        assert!(update_amortized(
+            Some(&first),
+            &examples(&["one", "two"]),
+            &cases(&examples(&["one", "two"])),
+            10,
+            42,
+            50,
+            false
+        )
+        .unwrap_err()
+        .contains("Historique cumulatif incomplet"));
     }
 
     #[test]
