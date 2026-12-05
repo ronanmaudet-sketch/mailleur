@@ -101,7 +101,7 @@ class PersistentNativeContract(unittest.TestCase):
         session = self.session(persistent=True)
         first = session.generate(project())
         old_pid = first["report"]["timings"]["transport"]["worker_pid"]
-        session.timeout = .000001
+        session.timeout = 0
         with self.assertRaisesRegex(RuntimeError, "Délai maximal"):
             session.generate(project())
         self.assertIsNone(session._worker_process)

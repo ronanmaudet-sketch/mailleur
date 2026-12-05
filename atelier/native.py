@@ -1,6 +1,8 @@
 """Pont d'interface vers le noyau Rust ; aucun repli de calcul en Python."""
 from __future__ import annotations
 
+from contextlib import suppress
+
 from datetime import datetime, timezone
 import importlib.metadata
 import hashlib
@@ -86,8 +88,9 @@ class NativeSession:
         self.artifacts = self._artifact_policy(artifacts)
         self._process = None
         self._worker_process = None
-        self._worker_log = None
+        self._worker_reader = None
         self._worker_messages = None
+        self._worker_lock = threading.RLock()
         self.last_call_timings = {}
         self._cancelled = threading.Event()
         self._lock = threading.Lock()
@@ -117,16 +120,20 @@ class NativeSession:
                 process.wait(timeout=3)
 
     def _stop_worker(self):
-        process, self._worker_process = self._worker_process, None
-        self._stop_process(process)
-        if process is not None:
-            for stream in (process.stdin, process.stdout):
-                if stream is not None:
-                    stream.close()
-        log, self._worker_log = self._worker_log, None
-        if log is not None:
-            log.close()
-        self._worker_messages = None
+        with self._worker_lock:
+            process = self._worker_process
+            if process is None:
+                return
+            self._stop_process(process)
+            # The child's exit closes its pipe. Let the reader finish before
+            # closing Python's buffered stream, including during shutdown.
+            self._worker_reader.join()
+            with suppress(BrokenPipeError):
+                process.stdin.close()
+            process.stdout.close()
+            self._worker_process = None
+            self._worker_reader = None
+            self._worker_messages = None
 
     def close(self):
         """Release an idle persistent worker; an active operation is cancelled."""
@@ -140,25 +147,31 @@ class NativeSession:
             pass
 
     def _ensure_worker(self):
-        if self._worker_process is not None and self._worker_process.poll() is None:
-            return self._worker_process, self._worker_messages
-        self._stop_worker()
-        self._worker_log = (self.workspace / "native" / "worker.log").open("a", encoding="utf-8")
-        process = subprocess.Popen([str(core_path()), "--worker"], stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=self._worker_log,
-                                   text=True, encoding="utf-8", bufsize=1)
-        messages = queue.Queue()
-        self._worker_process, self._worker_messages = process, messages
-        def receive():
-            try:
-                for line in process.stdout:
-                    messages.put(line)
-            except (OSError, ValueError):
-                pass
-            finally:
-                messages.put(None)
-        threading.Thread(target=receive, name="mailleur-worker-jsonl", daemon=True).start()
-        return process, messages
+        with self._worker_lock:
+            if self._worker_process is not None and self._worker_process.poll() is None:
+                return self._worker_process, self._worker_messages
+            self._stop_worker()
+            with (self.workspace / "native" / "worker.log").open("a", encoding="utf-8") as log:
+                process = subprocess.Popen([str(core_path()), "--worker"], stdin=subprocess.PIPE,
+                                           stdout=subprocess.PIPE, stderr=log,
+                                           text=True, encoding="utf-8", bufsize=1)
+            messages = queue.Queue()
+
+            def receive():
+                try:
+                    for line in process.stdout:
+                        messages.put(line)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    messages.put(None)
+
+            reader = threading.Thread(target=receive, name="mailleur-worker-jsonl", daemon=True)
+            reader.start()
+            self._worker_process = process
+            self._worker_reader = reader
+            self._worker_messages = messages
+            return process, messages
 
     def _persistent_call(self, request, directory, started):
         process, messages = self._ensure_worker()
@@ -169,7 +182,7 @@ class NativeSession:
                                            ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
             process.stdin.flush()
             while True:
-                if self._cancelled.is_set() or time.monotonic() - started > self.timeout:
+                if self._cancelled.is_set() or time.perf_counter() - started >= self.timeout:
                     self._stop_worker()
                     if self._cancelled.is_set():
                         raise RuntimeError("Traitement annulé")
@@ -188,10 +201,10 @@ class NativeSession:
                 atomic_write(directory / "native.log", line)
                 if not response.get("ok"):
                     raise RuntimeError(response.get("error", "Le noyau Rust a refusé le traitement"))
-                self.last_call_timings = {"transport_seconds": time.monotonic() - started,
+                self.last_call_timings = {"transport_seconds": time.perf_counter() - started,
                                           "persistent": True, "worker_pid": process.pid}
                 return
-        except (BrokenPipeError, OSError, ValueError) as error:
+        except (OSError, ValueError) as error:
             self._stop_worker()
             if self._cancelled.is_set():
                 raise RuntimeError("Traitement annulé") from error
@@ -215,14 +228,14 @@ class NativeSession:
             file = atomic_write(directory / "native_request.json",
                                 json.dumps(request, ensure_ascii=False, allow_nan=False,
                                            separators=(",", ":")) + "\n")
-            started = time.monotonic()
+            started = time.perf_counter()
             if self.persistent:
                 return self._persistent_call(request, directory, started)
             with (directory / "native.log").open("w", encoding="utf-8") as stream:
                 process = subprocess.Popen([str(core_path()), "--request", str(file)], stdout=stream, stderr=subprocess.STDOUT)
                 self._process = process
                 while process.poll() is None:
-                    if self._cancelled.is_set() or time.monotonic() - started > self.timeout:
+                    if self._cancelled.is_set() or time.perf_counter() - started >= self.timeout:
                         process.terminate()
                         try: process.wait(timeout=3)
                         except subprocess.TimeoutExpired:
@@ -242,7 +255,7 @@ class NativeSession:
                             message = payload["error"]; break
                     except ValueError: pass
                 raise RuntimeError(message)
-            self.last_call_timings = {"transport_seconds": time.monotonic() - started, "persistent": False,
+            self.last_call_timings = {"transport_seconds": time.perf_counter() - started, "persistent": False,
                                       "worker_pid": process.pid}
         finally:
             self._process = None

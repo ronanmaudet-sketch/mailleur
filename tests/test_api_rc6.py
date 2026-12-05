@@ -254,6 +254,7 @@ class NativeApiIntegration(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.workspace = Path(self.temporary.name)
         self.client = MeshingClient(self.workspace, timeout=60)
+        self.addCleanup(self.client.close)
 
     def test_native_capabilities_and_direct_second_order_generation(self):
         capabilities = self.client.capabilities()
