@@ -1,0 +1,39 @@
+{
+  "mailleur": "1.0.0rc13",
+  "kernel": "mailleur-core 1.0.0-rc.13",
+  "engine": "mailleur.structured-direct.quad-hex.v1",
+  "cast3m": "2026.0",
+  "platform": "macOS Apple Silicon",
+  "date": "2026-12-07",
+  "units": {
+    "length": "mm",
+    "force": "N"
+  },
+  "source_sha256": "fdc3cea394df0aa45bc570c281d8145e797d72003f8e643811d1b2d1fca31938",
+  "project_sha256": "fb1b59786b74a10e3becc438c8af2455722331fea90bdb8b3175cf5f7d2e1c78",
+  "deck_sha256": "ad407a821c1ae17d5d910d4da01afb25dec9c8fbfbcf92eaf9da8e332e90a300",
+  "generation_method": "rust_direct_structured",
+  "quality_accepted": true,
+  "minimum_sampled_jacobian_internal_SI": 4.05861280104969e-09,
+  "minSICN": 0.2513966086841342,
+  "invalid_elements": 0,
+  "cast3m_printed": {
+    "HEX20": 144.0,
+    "QUA8": 240.0,
+    "QUA8_ALESAGE": 48.0,
+    "VOLUME_MM3": 18299.8,
+    "AIRE_ALESAGE_MM2": 301.336,
+    "FORCE_Z_N": 301.59
+  },
+  "analytical_reference": {
+    "VOLUME_MM3": 18295.22131576614,
+    "AIRE_ALESAGE_MM2": 301.59289474462014,
+    "FORCE_Z_N": 301.59289474462014
+  },
+  "relative_tolerance": 0.001,
+  "cast3m_error_level": 0,
+  "marker": "ALESAGE_MAILLEUR_OK",
+  "fortran_ieee_invalid_flag_reported": true,
+  "export_unv_sha256": "b1320af755ce510e2fe16cb62111ddbcfedfd2c8d121bcb0f91bdb82f716ea7b",
+  "kernel_sha256": "ab30ebe21a825853c189d1e6d115e065fdeeb45fae42c6c372921d77b272b03d"
+}

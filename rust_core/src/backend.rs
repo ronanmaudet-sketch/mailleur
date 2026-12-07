@@ -241,13 +241,18 @@ fn install_direct_mesh(
     let mut generated = match extrusion {
         Some(domain) => {
             let mut mesh = crate::direct_cells::generate_on_domain(project, factor, Some(domain))?;
-            mesh.metadata["scope"] = json!("recognized single convex polygonal STEP extrusion");
+            mesh.metadata["scope"] = json!(if domain.bore.is_some() {
+                "recognized rectangular STEP plate with one through bore"
+            } else {
+                "recognized single convex polygonal STEP extrusion"
+            });
             mesh.metadata["step_extrusion"] = json!({
                 "section_sides": domain.section.len(), "source_cap_entities": domain.caps,
                 "source_volume_in_input_units_cubed": domain.volume,
                 "sweep_in_input_units": domain.sweep, "section_origin_in_input_units":domain.origin,
                 "section_axis_u":domain.x_axis, "section_axis_v":domain.y_axis,
-                "decomposition": if domain.section.len()==4 { "one_block" } else { "centroid_edge_midpoint_sectors" },
+                "bore": domain.bore.as_ref().map(|b| json!({"center_in_section_input_units":b.center, "radius_in_input_units":b.radius, "source_face":b.face, "group":"ALESAGE"})),
+                "decomposition": if domain.bore.is_some() { "four_sector_o_grid" } else if domain.section.len()==4 { "one_block" } else { "centroid_edge_midpoint_sectors" },
             });
             mesh
         }
@@ -319,6 +324,15 @@ fn install_direct_mesh(
             let points = ids.iter().map(|i| generated.points[*i]).collect::<Vec<_>>();
             direct_entity_for_points(api, block.dimension, &points, entities, epsilon)?
         };
+        if block.dimension == 2 && block.entity_hint == "hole_0"
+            && extrusion.is_some_and(|domain| domain.bore.is_some())
+        {
+            // OCC transformations can renumber entities. Bind the load group
+            // to the current CAD face identified from all bore wall elements.
+            let face = whole.filter(|t| allowed.contains(&(2, *t)))
+                .ok_or("La surface maillée de l’alésage doit correspondre à une seule face CAO")?;
+            generated.metadata["step_extrusion"]["bore"]["meshed_face"] = json!(face);
+        }
         if let Some(entity) = whole {
             if allowed.contains(&(block.dimension, entity)) {
                 installed
@@ -2414,6 +2428,12 @@ pub fn run(request: &Value) -> R<Value> {
             extent,
             step_extrusion.as_ref(),
         )?;
+        if step_extrusion.as_ref().is_some_and(|d| d.bore.is_some()) {
+            let face = metadata["step_extrusion"]["bore"]["meshed_face"].as_i64()
+                .ok_or("La classification de la paroi d’alésage est absente")? as i32;
+            let id = api.physical_group(2, &[face], "ALESAGE")?;
+            groups.push(json!({"dimension":2,"tag":id,"name":"ALESAGE","entities":[face]}));
+        }
         for &(dim, slave, master, affine) in &periodic_requests {
             api.mesh_set_periodic(dim, &[slave], &[master], &affine)?;
         }

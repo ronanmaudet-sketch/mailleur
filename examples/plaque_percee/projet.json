@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "name": "Plaque STEP à un alésage traversant",
+  "mode": "volume",
+  "units": {
+    "input": "mm",
+    "internal": "m"
+  },
+  "geometry": {
+    "kind": "import"
+  },
+  "mesh": {
+    "element_shape": "automatic",
+    "order": 2,
+    "size": 6.0,
+    "min_size": 0.1,
+    "threads": 1,
+    "structured": {
+      "divisions": [
+        3,
+        6,
+        2
+      ]
+    },
+    "quadratic_layout": "serendipity"
+  },
+  "repair": {
+    "enabled": false
+  }
+}

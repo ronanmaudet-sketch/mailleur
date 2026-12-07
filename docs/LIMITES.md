@@ -31,8 +31,11 @@ Les familles explicites restent disponibles en mode manuel. Sur les primitives,
 le [guide du générateur](EVOLUTIONS_RC6.md) précise les contrôles disponibles aux ordres 1 et 2.
 À partir de la rc11, une extrusion STEP d’un seul polygone strictement convexe à
 arêtes droites et faces planes peut être découpée en blocs hexaédriques conformes.
-Les perçages dans une extrusion importée, les congés, les cavités et les assemblages
-restent hors du domaine de cette reconnaissance. [Conditions de l’import STEP](IMPORTS_NATIFS.md)
+La rc13 prend également en charge une plaque STEP rectangulaire avec un perçage
+cylindrique traversant perpendiculaire aux deux grandes faces. La paroi doit
+former une face cylindrique unique avec deux cercles entiers. Les perçages
+borgnes ou multiples, les congés, les cavités et les assemblages restent hors
+du périmètre. [Conditions de l’import STEP](IMPORTS_NATIFS.md)
 
 Les éléments d'ordre 2 sont conservés seulement dans les formats et types
 effectivement pris en charge par les convertisseurs. Une conversion qui ne

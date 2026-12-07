@@ -47,7 +47,7 @@ jobs:
             cp "$folder/$archive" "$folder/$archive.sha256" dist/
           done
           python3 scripts/package_native_release.py --output "dist/$PREFIX.zip"
-          python3 -m zipfile -c "dist/$PREFIX-essai-Cast3M.zip" docs/essai_cast3m/LIRE_EN_PREMIER.txt docs/essai_cast3m/mesh.unv docs/essai_cast3m/verifier.dgibi docs/essai_cast3m/step-vers-hexaedres.png LICENSE
+          python3 -m zipfile -c "dist/$PREFIX-essai-Cast3M.zip" docs/essai_cast3m/LIRE_EN_PREMIER.txt docs/essai_cast3m/mesh.unv docs/essai_cast3m/verifier.dgibi docs/essai_cast3m/step-vers-hexaedres.png examples/extrusion_pentagonale.step examples/extrusion_pentagonale.json LICENSE
           (cd dist && sha256sum "$PREFIX-essai-Cast3M.zip" > "$PREFIX-essai-Cast3M.zip.sha256" && sha256sum --strict -c ./*.sha256)
       - name: Publier la préversion
         run: |
@@ -56,7 +56,7 @@ jobs:
             exit 1
           fi
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
-          La rc12 intègre les optimisations de la rc7 amont pour les grilles structurées, les appels API successifs, les exports groupés, le réemploi des recettes et le raffinement conforme. [Périmètre et vérifications](https://github.com/$REPO/blob/$RELEASE_TAG/docs/OPTIMISATIONS_RC12.md)
+          La plaque STEP percée et la poutre en flexion sont accompagnées de calculs Cast3M reproductibles. [Plaque percée](https://github.com/$REPO/tree/$RELEASE_TAG/examples/plaque_percee) · [Flexion sur trois maillages](https://github.com/$REPO/tree/$RELEASE_TAG/examples/cast3m_flexion) · [Évolutions](https://github.com/$REPO/blob/$RELEASE_TAG/NOUVEAUTES.md)
 
           **Pour essayer dans Cast3M**, télécharger **$PREFIX-essai-Cast3M.zip**, extraire ses fichiers et ouvrir \`verifier.dgibi\` depuis le dossier de \`mesh.unv\`. Le résultat attendu est **417 nœuds et 60 hexaèdres quadratiques**.
 
@@ -64,4 +64,4 @@ jobs:
 
           [Guide illustré](https://github.com/$REPO/blob/$RELEASE_TAG/docs/essai_cast3m/README.md) · [Retour d’essai Cast3M](https://github.com/$REPO/issues/new?template=retour_cast3m.yml) · [Tests des archives](https://github.com/$REPO/actions/runs/$TEST_RUN)
           NOTES
-          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — optimisations des grilles et des relances" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — plaque STEP percée et flexion dans Cast3M" --notes-file "$RUNNER_TEMP/notes.md"

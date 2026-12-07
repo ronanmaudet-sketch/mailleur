@@ -1,0 +1,39 @@
+* SPDX-License-Identifier: GPL-3.0-or-later
+* Cas de Timoshenko-Goodier, nu = 0, mm / N / MPa.
+* LONGU, HAUT, LARG, YOUNG, CHARGE sont fournis par run_example.py.
+DOM = TAB1.'DOMAIN';
+NODS = CHAN DOM 'POI1';
+XC = COOR 1 NODS;
+GAU = XC POIN 'MINI';
+DRO = XC POIN 'MAXI';
+INERT = LARG * (HAUT ** 3) / 12.;
+DEM = HAUT / 2.;
+MO = MODE DOM 'MECANIQUE' 'ELASTIQUE' 'ISOTROPE';
+MA = MATE MO 'YOUN' YOUNG 'NU' 0.;
+RI = RIGI MO MA;
+* A gauche : deplacement axial de gauchissement de la solution exacte.
+YG = (COOR 2 GAU) - DEM;
+UG = (CHARGE / (3. * YOUNG * INERT)) * YG * ((YG ** 2) - (DEM ** 2));
+BX = BLOQ 'UX' GAU;
+BY = BLOQ 'UY' GAU;
+BZ = BLOQ 'UZ' GAU;
+DH = DEPI BX (NOMC 'UX' UG);
+* A droite : cisaillement parabolique sur la face QUA8, resultante -P.
+* Les forces nodales coherentes sont integrees sur chaque face QUA8.
+@FORCES_NODALES@
+UU = RESO (RI ET BX ET BY ET BZ) (FO ET DH);
+RE = REAC BY UU;
+* Noeud commun aux trois maillages, a mi-hauteur au bord z = 0.
+TIP = POIN DRO 'PROC' (LONGU DEM 0.);
+MESS 'FLEX_TIP_X=' (COOR 1 TIP);
+MESS 'FLEX_TIP_Y=' (COOR 2 TIP);
+MESS 'FLEX_TIP_Z=' (COOR 3 TIP);
+MESS 'FLEX_UY=' (EXTR UU 'UY' TIP);
+MESS 'FLEX_FORCE=' (SOMM (EXTR FO 'VALE' 'FY'));
+MESS 'FLEX_REACTION=' (SOMM (EXTR RE 'VALE' 'FY'));
+MESS 'FLEX_HEX20=' (NBEL (TAB1.'@CU20'));
+MESS 'FLEX_DOMAIN=' (NBEL DOM);
+MESS 'FLEX_QUA8=' (NBEL (TAB1.'@QUA8'));
+MESS 'FLEX_NODES=' (NBNO DOM);
+MESS 'FLEXION_OK';
+FIN;

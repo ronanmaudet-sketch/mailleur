@@ -606,7 +606,7 @@ pub fn capabilities() -> Value {
             "intermediate_linear_mesh":false,"max_divisions_per_axis":2000,
             "layouts":{"serendipity":["QUAD8","HEX20","PRISM15","PYR13"],
                 "complete":["QUAD9","HEX27","PRISM18","PYR14"]},
-            "geometry_scope":["rectangle","box","convex four-corner polygon","plate with zero or one interior circular hole","extrusion of compatible footprint","convex polygonal STEP extrusion without holes"],
+            "geometry_scope":["rectangle","box","convex four-corner polygon","plate with zero or one interior circular hole","extrusion of compatible footprint","convex polygonal STEP extrusion without holes","rectangular STEP plate with one normal through bore"],
             "arbitrary_cad_block_decomposition":false,"nonuniform_grid":"positive progression ratios or explicit normalized axis knots",
             "local_size_fields":false,"periodic_correspondences":false,"strict_local_remesh":false},
         "solver_coupling":{"solver_neutral":true,"indicator_schema":"atelier.solver.indicators.v1",

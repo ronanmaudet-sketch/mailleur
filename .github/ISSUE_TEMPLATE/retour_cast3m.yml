@@ -1,42 +1,46 @@
 name: Retour après un essai Cast3M
-description: Indiquer si le maillage Mailleur s’ouvre dans Cast3M et où l’essai a bloqué.
+description: Partager les résultats de la lecture du maillage fourni et de sa régénération depuis le STEP.
 title: "[Essai Cast3M] "
 body:
   - type: markdown
     attributes:
       value: |
-        Tu peux répondre dès le premier essai de la [pièce STEP de démonstration](https://github.com/ronanmaudet-sketch/mailleur/tree/main/docs/essai_cast3m). Une réussite nous aide aussi à savoir sur quels postes l’exemple fonctionne. Ton retour sera public sur GitHub.
+        Le [guide illustré](https://github.com/ronanmaudet-sketch/mailleur/tree/main/docs/essai_cast3m) donne les commandes et les résultats attendus. Une réponse dès la première étape est utile. Ce formulaire est public. Vous pouvez aussi répondre par courriel à la personne qui vous a invité.
   - type: dropdown
     id: resultat
     attributes:
-      label: As-tu réussi à ouvrir le maillage dans Cast3M ?
+      label: A. Lecture du maillage fourni dans Cast3M
       options:
-        - Oui, Cast3M a lu le maillage
-        - J’ai tenté l’import, mais Cast3M n’a pas pu lire le maillage
-        - Je me suis arrêté avant l’import dans Cast3M
+        - Réussi (IMPORT_MAILLEUR_OK)
+        - Bloqué avant la confirmation
+        - Non tenté
     validations:
       required: true
   - type: dropdown
-    id: etape
+    id: regeneration
     attributes:
-      label: À quelle étape as-tu rencontré la première difficulté ?
+      label: B. Régénération depuis le STEP et relecture dans Cast3M
       options:
-        - Aucune difficulté
-        - Téléchargement ou choix de l’archive
-        - Installation ou lancement de Mailleur
-        - Ouverture du STEP ou génération du maillage
-        - Export du maillage vers UNV
-        - Lancement de Cast3M ou lecture du maillage
-        - Affichage ou exploitation du résultat après import
-        - Autre étape
+        - Réussi (nouvel UNV relu et IMPORT_MAILLEUR_OK)
+        - Bloqué avant la génération du nouvel UNV
+        - Nouvel UNV généré, relecture tentée mais bloquée
+        - Nouvel UNV généré, relecture non tentée
+        - Non tenté
+    validations:
+      required: true
+  - type: input
+    id: durees
+    attributes:
+      label: Temps passé sur chaque étape, en minutes
+      description: Du début de chaque étape au résultat ou au blocage. Précisez si le temps B comprend l’installation.
+      placeholder: "Exemple : A 3 min, B 12 min avec installation"
   - type: input
     id: environnement
     attributes:
-      label: Système et versions de Mailleur et de Cast3M
-      description: Indique les versions que tu connais.
-      placeholder: Par exemple macOS sur Apple Silicon, Mailleur rc12, Cast3M 2026.0
+      label: Système et versions de Cast3M et de Mailleur
+      placeholder: "Exemple : Mac Apple Silicon, Cast3M 2026.0, Mailleur rc13"
   - type: textarea
     id: retour
     attributes:
-      label: Qu’as-tu observé ?
-      description: Si tu le souhaites, décris le résultat ou copie la ligne d’erreur utile. Retire les noms de personnes, les chemins privés et les informations confidentielles.
+      label: Première difficulté ou dernier message utile
+      description: Retirez les chemins personnels et les données de pièces confidentielles.

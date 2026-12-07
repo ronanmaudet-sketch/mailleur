@@ -70,7 +70,7 @@ class ImportedStepIntegration(unittest.TestCase):
         self.session = NativeSession(self.root)
         self.addCleanup(self.session.cancel)
 
-    def check_mesh(self, result, family, expected_count):
+    def check_mesh(self, result, family, expected_count, *, allowed_unsampled=()):
         mesh = read_mesh(Path(result["directory"]) / "mesh.msh")
         self.assertEqual({cell.type for cell in mesh.cells if cell.dim == 3}, {family})
         hexes = mesh.get_cells_type(family)
@@ -82,7 +82,7 @@ class ImportedStepIntegration(unittest.TestCase):
         self.assertTrue(quality["accepted"])
         self.assertGreater(quality["min_jacobian_determinant"], 0)
         generation = result["report"]["generation"]
-        self.assertEqual(generation["cad_vertices_not_sampled"], [])
+        self.assertTrue(set(generation["cad_vertices_not_sampled"]).issubset(allowed_unsampled))
         self.assertEqual(generation["method"], "rust_direct_structured")
         self.assertFalse(generation["intermediate_mesh_generated"])
 
@@ -219,11 +219,71 @@ class ImportedStepIntegration(unittest.TestCase):
                     )
         self.assertFalse(list(self.root.rglob("mesh.msh")))
 
-    def test_curves_holes_multiple_solids_and_nonconvex_sections_are_refused(self):
-        def perforated(occ):
+    def test_through_bore_keeps_curved_quadratic_wall_and_correct_volume(self):
+        fixture = EXAMPLES / "plaque_percee"
+        p = json.loads((fixture / "projet.json").read_text(encoding="utf-8"))
+        result = self.session.generate(p, source=fixture / "plaque.step")
+        # A periodic CAD seam can fall between angular grid nodes. Every actual
+        # corner of the rectangular plate must belong to the mesh.
+        seam_tags = {e["tag"] for e in result["report"]["entity_catalog"]
+                     if e["dimension"] == 0 and np.isclose(
+                         np.hypot(e["center"][0] - 0.026, e["center"][1] - 0.018), 0.006)}
+        mesh, _ = self.check_mesh(result, "hexahedron20", 144, allowed_unsampled=seam_tags)
+        domain = result["report"]["generation"]["step_extrusion"]
+        self.assertEqual(domain["decomposition"], "four_sector_o_grid")
+        target_volume = (60 * 40 - np.pi * 6 ** 2) * 8
+        self.assertAlmostEqual(domain["source_volume_in_input_units_cubed"], target_volume, places=6)
+        self.assertEqual(domain["bore"]["group"], "ALESAGE")
+        blocks = [(c, ids) for c, ids in zip(mesh.cells, mesh.cell_sets["ALESAGE"])
+                  if ids is not None and len(ids)]
+        self.assertEqual({c.type for c, _ in blocks}, {"quad8"})
+        self.assertEqual(sum(len(ids) for _, ids in blocks), 48)
+        wall = mesh.points[np.unique(np.concatenate([c.data[ids].ravel() for c, ids in blocks]))] * 1000
+        np.testing.assert_allclose(np.hypot(wall[:, 0] - 26, wall[:, 1] - 18), 6, atol=1e-10, rtol=0.)
+        np.testing.assert_allclose([min(wall[:, 2]), max(wall[:, 2])], [0, 8], atol=1e-10)
+
+        # Integrate the actual quadratic cells reread from the file, including the curved wall.
+        gmsh.initialize(["qa", "-nopopup"], readConfigFiles=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.open(str(Path(result["directory"]) / "mesh.msh"))
+            points, weights = gmsh.model.mesh.getIntegrationPoints(17, "Gauss6")
+            _, determinants, _ = gmsh.model.mesh.getJacobians(17, points)
+            self.assertGreater(min(determinants), 0)
+            volume_mm3 = np.sum(determinants.reshape((-1, len(weights))) @ weights) * 1e9
+            self.assertLess(abs(volume_mm3 / target_volume - 1), 2e-6)
+        finally:
+            gmsh.finalize()
+
+    def test_rotated_step_bore_in_other_input_units(self):
+        source = self.root / "rotated_plate.step"
+
+        def rotate(occ):
+            solids = occ.importShapes(str(EXAMPLES / "plaque_percee" / "plaque.step"))
+            occ.rotate(solids, 0, 0, 0, 1, 0, 0, 0.6)
+            occ.translate(solids, -11, 14, 8)
+
+        write_step(source, rotate)
+        p = imported_project()
+        p["units"]["input"] = "cm"
+        result = self.session.generate(p, source=source)
+        mesh = read_mesh(Path(result["directory"]) / "mesh.msh")
+        domain = result["report"]["generation"]["step_extrusion"]
+        self.assertAlmostEqual(domain["bore"]["radius_in_input_units"], 0.6)
+        self.assertTrue(result["report"]["quality"]["accepted"])
+        self.assertEqual({c.type for c in mesh.cells if c.dim == 3}, {"hexahedron20"})
+        self.assertEqual(sum(len(i) for i in mesh.cell_sets["ALESAGE"] if i is not None), 24)
+
+    def test_unsupported_bores_curves_multiple_solids_and_concave_sections_are_refused(self):
+        def perforated(occ, holes):
             box = occ.addBox(0, 0, 0, 6, 6, 2)
+            tools = [(3, occ.addCylinder(*hole)) for hole in holes]
+            occ.cut([(3, box)], tools)
+
+        def trapezoid_with_bore(occ):
+            prism = extrude(occ, [(0, 0), (6, 0), (5, 6), (0, 6)], [0, 0, 2])
             hole = occ.addCylinder(3, 3, 0, 0, 0, 2, 1)
-            occ.cut([(3, box)], [(3, hole)])
+            occ.cut([entity for entity in prism if entity[0] == 3], [(3, hole)])
 
         def assembly(occ):
             occ.addBox(0, 0, 0, 3, 3, 2)
@@ -242,7 +302,11 @@ class ImportedStepIntegration(unittest.TestCase):
 
         fixtures = {
             "tapered": tapered,
-            "bore": perforated,
+            "blind_bore": lambda o: perforated(o, [(3, 3, 1, 0, 0, 2, 1)]),
+            "two_bores": lambda o: perforated(o, [(2, 3, 0, 0, 0, 2, 0.5), (4, 3, 0, 0, 0, 2, 0.5)]),
+            "inclined_bore": lambda o: perforated(o, [(2, 3, -1, 1, 0, 4, 0.8)]),
+            "open_side": lambda o: perforated(o, [(0.5, 3, 0, 0, 0, 2, 1)]),
+            "non_rectangular_plate_with_bore": trapezoid_with_bore,
             "assembly": assembly,
             "concave": lambda o: extrude(
                 o, [(0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)], (0, 0, 1)

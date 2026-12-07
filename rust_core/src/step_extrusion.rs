@@ -1,4 +1,4 @@
-//! Recognize a single convex polygonal prism from the exact imported OCC topology.
+//! Recognize a convex polygonal prism or a rectangular plate with one through bore.
 //! Vertex positions alone cannot rule out fillets, bulging faces, holes or cavities.
 use crate::gmsh::Gmsh;
 use std::collections::{BTreeMap, BTreeSet};
@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type Point = [f64; 3];
 type R<T> = Result<T, String>;
 const MAX_SIDES: usize = 32;
-const OUTSIDE: &str = "CAO importée hors du domaine direct : une extrusion d'un polygone strictement convexe, à faces planes et arêtes droites, sans trou, est requise";
+const OUTSIDE: &str = "CAO importée hors du domaine direct : une extrusion d'un polygone strictement convexe, à faces planes et arêtes droites, ou une plaque rectangulaire à un alésage cylindrique traversant, est requise";
 
 fn sub(a: Point, b: Point) -> Point {
     std::array::from_fn(|k| a[k] - b[k])
@@ -29,7 +29,14 @@ fn unit(p: Point) -> Point {
     p.map(|x| x / len)
 }
 
+pub struct Bore {
+    pub center: [f64; 2],
+    pub radius: f64,
+    pub face: i32,
+}
+
 pub struct Extrusion {
+    pub bore: Option<Bore>,
     pub section: Vec<[f64; 2]>,
     pub origin: Point,
     pub x_axis: Point,
@@ -161,6 +168,7 @@ fn match_caps(
         return None;
     }
     Some(Extrusion {
+        bore: None,
         section,
         origin,
         x_axis,
@@ -169,6 +177,109 @@ fn match_caps(
         caps,
         volume,
     })
+}
+
+/// A full OCC cylindrical wall has two circular rims and one seam used twice.
+struct CylinderWall {
+    face: i32,
+    centers: BTreeMap<i32, Point>,
+    edges: BTreeSet<i32>,
+    points: BTreeSet<i32>,
+    radius: f64,
+    depth: f64,
+}
+
+impl CylinderWall {
+    fn read(api: &Gmsh, face: i32, eps: f64) -> R<Self> {
+        let mut centers = BTreeMap::new();
+        let mut edges = BTreeSet::new();
+        let mut points = BTreeSet::new();
+        let mut seam = Vec::new();
+        let mut radii = Vec::new();
+        for (_, edge) in api.boundary(&[(2, face)], false, false, false)? {
+            edges.insert(edge);
+            let ends = api.boundary(&[(1, edge)], false, false, false)?;
+            if ends.len() != 2 {
+                return Err(OUTSIDE.into());
+            }
+            points.extend(ends.iter().map(|p| p.1));
+            match api.entity_type(1, edge)?.as_str() {
+                "Circle" if ends[0] == ends[1] => {
+                    centers.insert(edge, api.occ_center_of_mass(1, edge)?);
+                    radii.push(api.occ_mass(1, edge)? / std::f64::consts::TAU);
+                }
+                "Line" if ends[0] != ends[1] => seam.push(edge),
+                _ => return Err(format!("{OUTSIDE} (deux cercles entiers requis)")),
+            }
+        }
+        if centers.len() != 2
+            || radii.len() != 2
+            || seam.len() != 2
+            || seam[0] != seam[1]
+            || points.len() != 2
+            || radii[0] <= eps
+            || (radii[0] - radii[1]).abs() > eps
+        {
+            return Err(format!("{OUTSIDE} (paroi cylindrique incomplète)"));
+        }
+        let mut centers_iter = centers.values().copied();
+        let depth = norm(sub(
+            centers_iter.next().ok_or(OUTSIDE)?,
+            centers_iter.next().ok_or(OUTSIDE)?,
+        ));
+        let area = api.occ_mass(2, face)?;
+        let expected = std::f64::consts::TAU * radii[0] * depth;
+        if !expected.is_finite()
+            || !area.is_finite()
+            || depth <= eps
+            || (expected - area).abs() > area * 1e-7
+        {
+            return Err(format!("{OUTSIDE} (aire cylindrique incompatible)"));
+        }
+        Ok(Self {
+            face,
+            centers,
+            edges,
+            points,
+            radius: radii[0],
+            depth,
+        })
+    }
+
+    fn fit(&self, prism: &Extrusion, cap_centers: &BTreeMap<i32, Point>, eps: f64) -> Option<Bore> {
+        let [a, b, c, d]: [[f64; 2]; 4] = prism.section.as_slice().try_into().ok()?;
+        // In the oriented frame of the first edge, reject skew sections and oblique bores.
+        if (b[0] - c[0]).abs() > eps
+            || d[0].abs() > eps
+            || (c[1] - d[1]).abs() > eps
+            || dot(prism.sweep, prism.x_axis).abs() > eps
+            || dot(prism.sweep, prism.y_axis).abs() > eps
+        {
+            return None;
+        }
+        let base = *cap_centers.get(&prism.caps[0])?;
+        let top = *cap_centers.get(&prism.caps[1])?;
+        let delta = sub(base, prism.origin);
+        if norm(sub(sub(top, base), prism.sweep)) > eps
+            || dot(delta, cross(prism.x_axis, prism.y_axis)).abs() > eps
+        {
+            return None;
+        }
+        let center = [dot(delta, prism.x_axis), dot(delta, prism.y_axis)];
+        let r = self.radius + eps;
+        if center[0] - r <= a[0]
+            || center[1] - r <= a[1]
+            || center[0] + r >= b[0]
+            || center[1] + r >= d[1]
+        {
+            return None;
+        }
+        Some(Bore {
+            center,
+            radius: self.radius,
+            face: self.face,
+        })
+    }
 }
 
 pub fn recognize(api: &Gmsh, extent: f64) -> R<Extrusion> {
@@ -187,9 +298,28 @@ pub fn recognize(api: &Gmsh, extent: f64) -> R<Extrusion> {
     if boundary != faces.iter().copied().collect() {
         return Err(format!("{OUTSIDE} (face extérieure au solide)"));
     }
-    let sides = faces.len() - 2;
+    let eps = (extent * 1e-9).max(1e-12);
+    let mut wall = None;
+    for &(_, face) in &faces {
+        match api.entity_type(2, face)?.as_str() {
+            "Plane" => (),
+            "Cylinder" if faces.len() == 7 && wall.is_none() => {
+                wall = Some(CylinderWall::read(api, face, eps)?);
+            }
+            _ => return Err(format!("{OUTSIDE} (face {face} incompatible)")),
+        }
+    }
+    let sides = faces.len() - 2 - usize::from(wall.is_some());
     let edges = api.entities(1)?;
     let points = api.entities(0)?;
+    let edges: Vec<_> = edges
+        .into_iter()
+        .filter(|(_, t)| !wall.as_ref().is_some_and(|w| w.edges.contains(t)))
+        .collect();
+    let points: Vec<_> = points
+        .into_iter()
+        .filter(|(_, t)| !wall.as_ref().is_some_and(|w| w.points.contains(t)))
+        .collect();
     if edges.len() != 3 * sides || points.len() != 2 * sides {
         return Err(format!("{OUTSIDE} (topologie incompatible)"));
     }
@@ -225,19 +355,31 @@ pub fn recognize(api: &Gmsh, extent: f64) -> R<Extrusion> {
     }
     let mut rings = BTreeMap::new();
     let mut uses = BTreeMap::<i32, usize>::new();
+    let mut cap_centers = BTreeMap::new();
+    let mut used_rims = BTreeSet::new();
     for (_, face) in faces {
-        if api.entity_type(2, face)? != "Plane" {
-            return Err(format!("{OUTSIDE} (face {face} non plane)"));
+        if wall.as_ref().is_some_and(|w| w.face == face) {
+            continue;
         }
         let edges: Vec<i32> = api
             .boundary(&[(2, face)], false, false, false)?
             .iter()
             .map(|e| e.1)
             .collect();
-        for edge in &edges {
+        let mut outer_edges = Vec::new();
+        for edge in edges {
+            if let Some(center) = wall.as_ref().and_then(|w| w.centers.get(&edge)) {
+                if cap_centers.insert(face, *center).is_some() || !used_rims.insert(edge) {
+                    return Err(OUTSIDE.into());
+                }
+            } else {
+                outer_edges.push(edge);
+            }
+        }
+        for edge in &outer_edges {
             *uses.entry(*edge).or_default() += 1;
         }
-        let ring = face_loop(&edges, &ends).ok_or(OUTSIDE)?;
+        let ring = face_loop(&outer_edges, &ends).ok_or(OUTSIDE)?;
         rings.insert(face, ring);
     }
     if uses.len() != ends.len() || uses.values().any(|n| *n != 2) {
@@ -247,7 +389,10 @@ pub fn recognize(api: &Gmsh, extent: f64) -> R<Extrusion> {
     if !volume.is_finite() || volume <= 0. {
         return Err(OUTSIDE.into());
     }
-    let eps = (extent * 1e-9).max(1e-12);
+    let gross_volume = volume
+        + wall
+            .as_ref()
+            .map_or(0., |w| std::f64::consts::PI * w.radius.powi(2) * w.depth);
     let mut candidates = Vec::new();
     for (&a, base) in &rings {
         if base.len() != sides {
@@ -264,8 +409,16 @@ pub fn recognize(api: &Gmsh, extent: f64) -> R<Extrusion> {
             }) {
                 continue;
             }
-            if let Some(prism) = match_caps([a, b], base, top, &neighbours, &vertices, eps, volume)
+            if let Some(mut prism) =
+                match_caps([a, b], base, top, &neighbours, &vertices, eps, gross_volume)
             {
+                if let Some(wall) = &wall {
+                    let Some(bore) = wall.fit(&prism, &cap_centers, eps) else {
+                        continue;
+                    };
+                    prism.bore = Some(bore);
+                    prism.volume = volume;
+                }
                 candidates.push(prism);
             }
         }

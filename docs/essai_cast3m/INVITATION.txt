@@ -1,0 +1,27 @@
+Objet : Pourriez-vous essayer ce maillage dans Cast3M sur votre poste ?
+
+Bonjour,
+
+Je développe Mailleur, un logiciel libre qui génère des maillages hexaédriques à partir de certaines pièces STEP. Je cherche à savoir si une personne qui découvre le projet peut ouvrir un maillage sur son installation de Cast3M, puis le reproduire à partir de la pièce.
+
+Pour le premier essai, Cast3M suffit. Téléchargez et extrayez le petit kit, ouvrez un terminal dans le dossier contenant mesh.unv et lancez « castem26 verifier.dgibi », en adaptant le nom du lanceur à votre installation. Le script doit retrouver 60 hexaèdres quadratiques et 417 nœuds, puis afficher IMPORT_MAILLEUR_OK.
+
+Télécharger le kit
+https://github.com/ronanmaudet-sketch/mailleur/releases/download/v1.0.0-rc13/Mailleur-1.0.0-rc13-essai-Cast3M.zip
+
+Si vous en avez la possibilité, le deuxième essai consiste à installer Mailleur, régénérer le maillage depuis le STEP fourni et rouvrir le résultat dans Cast3M. Les commandes et les effectifs attendus sont ici.
+https://github.com/ronanmaudet-sketch/mailleur/blob/v1.0.0-rc13/docs/essai_cast3m/README.md
+
+Pourriez-vous noter le temps écoulé pour chaque étape, du début du téléchargement ou de l’étape jusqu’au résultat ou au blocage ? Une réponse à ce courriel, même après le seul premier essai, m’aiderait déjà.
+
+Système et versions de Cast3M / Mailleur =
+A — Lecture du maillage fourni (réussi / bloqué / non tenté) et durée =
+B — Régénération depuis le STEP et relecture (réussi / bloqué / non tenté) et durée =
+L’installation de Mailleur est-elle comprise dans la durée B ?
+Première difficulté ou dernier message affiché =
+
+Si vous préférez, vous pouvez laisser votre retour sur le formulaire public.
+https://github.com/ronanmaudet-sketch/mailleur/issues/new?template=retour_cast3m.yml
+
+Merci pour votre temps,
+Ronan

@@ -1,0 +1,36 @@
+* SPDX-License-Identifier: GPL-3.0-or-later
+* Verifier dans le dossier contenant mesh.unv exporte en mm.
+OPTI 'DIME' 3 'ECHO' 0 ;
+TAB1 = LIRE 'UNV' 'mesh.unv' ;
+DOM = TAB1.'DOMAIN' ;
+ALES = TAB1.'ALESAGE' ;
+NHEX = NBEL (TAB1.'@CU20') ;
+NDOM = NBEL DOM ;
+NQUA = NBEL (TAB1.'@QUA8') ;
+NALE = NBEL ALES ;
+VOL = MESU DOM ;
+AIRE = MESU ALES ;
+PI = 3.141592653589793 ;
+VREF = ((60. * 40.) - (PI * 6. * 6.)) * 8. ;
+AREF = 2. * PI * 6. * 8. ;
+* Traction axiale unitaire, N/mm2, sur la paroi du trou.
+MO = MODE DOM 'MECANIQUE' 'ELASTIQUE' ;
+FO = FSUR 'MASS' MO (0. 0. 1.) ALES ;
+FZ = SOMM (EXTR FO 'VALE' 'FZ') ;
+MESS 'HEX20=' NHEX ;
+MESS 'QUA8=' NQUA ;
+MESS 'QUA8_ALESAGE=' NALE ;
+MESS 'VOLUME_MM3=' VOL ;
+MESS 'AIRE_ALESAGE_MM2=' AIRE ;
+MESS 'FORCE_Z_N=' FZ ;
+OK1 = (NDOM EGA 144) ET (NHEX EGA 144) ;
+OK2 = (NQUA EGA 240) ET (NALE EGA 48) ;
+OK3 = (ABS (VOL - VREF)) < (0.001 * VREF) ;
+OK4 = (ABS (AIRE - AREF)) < (0.001 * AREF) ;
+OK5 = (ABS (FZ - AREF)) < (0.001 * AREF) ;
+SI (OK1 ET OK2 ET OK3 ET OK4 ET OK5) ;
+   MESS 'ALESAGE_MAILLEUR_OK' ;
+SINON ;
+   MESS 'ALESAGE_MAILLEUR_A_VERIFIER' ;
+FINSI ;
+FIN ;

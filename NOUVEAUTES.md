@@ -2,6 +2,14 @@
 
 Les chemins de rapports rc3 à rc6 ci-dessous désignent les fichiers de l’archive d’origine.
 
+## 1.0.0rc13
+
+L’import STEP reconnaît une plaque rectangulaire à un alésage cylindrique traversant. Le cas fourni produit 144 HEX20 et permet de charger la paroi de l’alésage après import dans Cast3M. Un second exemple compare la flèche d’une poutre en flexion sur trois finesses avec une solution analytique. Le guide de démarrage français et anglais propose un essai à partir du maillage fourni, puis une régénération depuis le STEP. [Plaque percée](examples/plaque_percee/README.md) · [Flexion](examples/cast3m_flexion/README.md) · [Essai sur un autre poste](docs/essai_cast3m/README.md)
+
+## 1.0.0rc12
+
+Cette livraison intègre les optimisations de la rc7 amont pour les grilles structurées, les appels API successifs, les exports groupés, le réemploi des recettes et le raffinement conforme. [Périmètre et mesures](docs/OPTIMISATIONS_RC12.md)
+
 ## 1.0.0rc11
 
 Cette version ajoute la reconnaissance d’extrusions STEP et leur découpage en blocs,

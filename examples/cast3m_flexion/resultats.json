@@ -1,0 +1,105 @@
+{
+  "schema": "mailleur.cast3m.flexion.v1",
+  "passed": true,
+  "mailleur": "1.0.0rc13",
+  "utc": "2026-12-07T20:25:55.148576+00:00",
+  "system": "Darwin",
+  "architecture": "arm64",
+  "kernel": "mailleur-core 1.0.0-rc.13",
+  "engine": "mailleur.structured-direct.quad-hex.v1",
+  "kernel_sha256": "ab30ebe21a825853c189d1e6d115e065fdeeb45fae42c6c372921d77b272b03d",
+  "deck_sha256": "46f1e732a258f8c93fc67d715464af79282c5c1173615af5aaa3e334adcd3f31",
+  "runner_sha256": "3cf6033ce7cc8828a37d1670c7168ab423626557602fef4a2fae0a52aae619bb",
+  "launcher_sha256": "a7cfe91534b771e6d6034fa82849ff6a9aa6e7a1e774008c5c3e40551c9a13b2",
+  "python": "3.13.9",
+  "cast3m_memory_mib": 1024,
+  "cast3m_cpus": 1,
+  "length_mm": 40.0,
+  "height_mm": 8.0,
+  "width_mm": 4.0,
+  "young_MPa": 210000.0,
+  "poisson": 0.0,
+  "force_y_N": -100.0,
+  "maximum_fine_error_percent": 0.01,
+  "reference_mm": -0.060714285714285714,
+  "results": [
+    {
+      "divisions": [
+        5,
+        1,
+        1
+      ],
+      "elements_hex20": 5,
+      "faces_qua8": 22,
+      "nodes": 68,
+      "deflection_mm": -0.0606634,
+      "relative_error_percent": 0.0838117647058878,
+      "applied_N": -100.0,
+      "reaction_N": 100.0,
+      "cast3m_error_levels": [
+        0
+      ],
+      "cast3m_fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ],
+      "cast3m_version": "2026.0",
+      "gmsh": "4.15.2",
+      "generation_s": 0.08859608300008404,
+      "export_s": 0.19007491699994716,
+      "cast3m_s": 0.40207858300004773,
+      "unv_sha256": "4aa164e5ce44c24d698173a12159b00fadd44053bb378a8f82fdd2bd37e23936"
+    },
+    {
+      "divisions": [
+        10,
+        2,
+        2
+      ],
+      "elements_hex20": 40,
+      "faces_qua8": 88,
+      "nodes": 321,
+      "deflection_mm": -0.0607098,
+      "relative_error_percent": 0.007388235294114587,
+      "applied_N": -100.0,
+      "reaction_N": 100.0,
+      "cast3m_error_levels": [
+        0
+      ],
+      "cast3m_fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ],
+      "cast3m_version": "2026.0",
+      "gmsh": "4.15.2",
+      "generation_s": 0.07977729200001704,
+      "export_s": 0.1963685410000835,
+      "cast3m_s": 0.4123082080000131,
+      "unv_sha256": "796d7849e090684be7b62d6e53e3f08b8f238c1d4a36ee31d8ee094be2fb79ab"
+    },
+    {
+      "divisions": [
+        20,
+        4,
+        4
+      ],
+      "elements_hex20": 320,
+      "faces_qua8": 352,
+      "nodes": 1865,
+      "deflection_mm": -0.0607139,
+      "relative_error_percent": 0.000635294117645735,
+      "applied_N": -100.0,
+      "reaction_N": 100.0,
+      "cast3m_error_levels": [
+        0
+      ],
+      "cast3m_fortran_flags": [
+        "IEEE_INVALID_FLAG"
+      ],
+      "cast3m_version": "2026.0",
+      "gmsh": "4.15.2",
+      "generation_s": 0.10564066699998875,
+      "export_s": 0.2153484580001077,
+      "cast3m_s": 0.5373734169997988,
+      "unv_sha256": "feed56a5b2589bc5b47f3c90d4b6b1fc92d776d4dc810517ca8af8a41007ced6"
+    }
+  ]
+}

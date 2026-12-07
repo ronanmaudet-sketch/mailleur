@@ -1083,6 +1083,22 @@ impl Gmsh {
         self.check(ierr)?;
         Ok(mass)
     }
+    pub fn occ_center_of_mass(&self, dim: i32, tag: i32) -> Result<[f64; 3], String> {
+        let (mut x, mut y, mut z, mut ierr) = (0., 0., 0., 0);
+        invoke!(
+            self,
+            "gmshModelOccGetCenterOfMass",
+            unsafe extern "C" fn(c_int, c_int, *mut f64, *mut f64, *mut f64, *mut c_int),
+            dim,
+            tag,
+            &mut x,
+            &mut y,
+            &mut z,
+            &mut ierr
+        );
+        self.check(ierr)?;
+        Ok([x, y, z])
+    }
     pub fn mesh_generate(&self, dim: i32) -> Result<(), String> {
         let mut ierr = 0;
         invoke!(

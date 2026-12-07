@@ -1035,6 +1035,16 @@ fn footprints(project: &Value) -> R<(Vec<Footprint>, f64, f64, f64, bool)> {
     {
         return Err("Le trou doit être strictement intérieur à la plaque".into());
     }
+    Ok(ring_footprints(q, center, radius, u.max(v), depth))
+}
+
+fn ring_footprints(
+    q: [[f64; 2]; 4],
+    center: [f64; 2],
+    radius: f64,
+    outer_length: f64,
+    depth: f64,
+) -> (Vec<Footprint>, f64, f64, f64, bool) {
     let mut theta = q
         .iter()
         .map(|p| (p[1] - center[1]).atan2(p[0] - center[0]))
@@ -1058,9 +1068,9 @@ fn footprints(project: &Value) -> R<(Vec<Footprint>, f64, f64, f64, bool)> {
         .collect();
     let radial = q
         .iter()
-        .map(|p| length(*p, center) - radius)
+        .map(|p| (p[0] - center[0]).hypot(p[1] - center[1]) - radius)
         .fold(0., f64::max);
-    Ok((patches, radial, u.max(v), depth, false))
+    (patches, radial, outer_length, depth, false)
 }
 
 fn step_footprints(extrusion: &Extrusion) -> (Vec<Footprint>, f64, f64, f64, bool) {
@@ -1068,6 +1078,15 @@ fn step_footprints(extrusion: &Extrusion) -> (Vec<Footprint>, f64, f64, f64, boo
     let depth = extrusion.length();
     let length = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
     if let &[a, b, c, d] = section.as_slice() {
+        if let Some(bore) = &extrusion.bore {
+            return ring_footprints(
+                [a, b, c, d],
+                bore.center,
+                bore.radius,
+                length(a, b).max(length(a, d)),
+                depth,
+            );
+        }
         return (
             vec![Footprint::Quad([a, b, c, d])],
             length(a, b).max(length(c, d)),
@@ -1249,8 +1268,7 @@ pub fn generate_on_domain(
                 .into(),
         );
     }
-    if extrusion.is_some()
-        && patches.len() > 1
+    if matches!(patches.first(), Some(Footprint::Sector { .. }))
         && (divisions[0] != divisions[1]
             || ratios[0] != ratios[1]
             || knots.as_ref().is_some_and(|axes| axes[0] != axes[1]))
@@ -1653,6 +1671,7 @@ mod tests {
     #[test]
     fn step_sectors_require_matching_explicit_axes() {
         let extrusion = Extrusion {
+            bore: None,
             section: vec![[0., 0.], [2., 0.], [3., 1.], [2., 2.], [0., 2.]],
             origin: [0., 0., 0.],
             x_axis: [1., 0., 0.],
