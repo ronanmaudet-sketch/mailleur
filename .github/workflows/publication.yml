@@ -1,15 +1,15 @@
-name: Publier les archives vérifiées
+name: Publier les archives vérifiées de la rc13
 
 on: create
 
 permissions: {}
 concurrency:
-  group: publication-${{ github.ref }}
+  group: publication-v1.0.0-rc13
   cancel-in-progress: false
 
 jobs:
   publier:
-    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'publication/v')
+    if: github.repository == 'ronanmaudet-sketch/mailleur' && github.event.ref_type == 'branch' && github.event.ref == 'publication/secours-rc13'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -17,44 +17,96 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      PUBLICATION_BRANCH: ${{ github.event.ref }}
       REPO: ${{ github.repository }}
+      SOURCE_SHA: ff7291b9f9607bbf0fb41719c8e2a463753acad1
+      TEST_RUN: '47918092577'
+      RELEASE_TAG: v1.0.0-rc13
+      PREFIX: Mailleur-1.0.0-rc13
+      ARM_BLOB: 61f1e972dbdc8e6b7d4468472d492c20eb81a668
+      ARM_SHA256: 2f542e310bfed2b5c8b45b41d716278ceac7ffd2fe7da83f253d32424f392188
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Extraire exclusivement la révision testée de main
+        uses: actions/checkout@v7.0.1
         with:
+          ref: ff7291b9f9607bbf0fb41719c8e2a463753acad1
           persist-credentials: false
-      - name: Identifier le code et le contrôle multiplateforme
+      - name: Contrôler la révision et les sept tâches du contrôle GitHub
+        shell: bash
         run: |
-          tag="${PUBLICATION_BRANCH#publication/}"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_SHA"
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"].replace("rc", "-rc"))')
-          test "$tag" = "v$version"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-          run=$(gh run list --repo "$REPO" --workflow tests.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          test -n "$run"
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          echo "PREFIX=Mailleur-$version" >> "$GITHUB_ENV"
-          echo "TEST_RUN=$run" >> "$GITHUB_ENV"
-      - name: Récupérer les quatre archives testées, créer les sources et l’essai Cast3M
-        run: |
+          test "v$version" = "$RELEASE_TAG"
           sha256sum --strict --quiet -c MANIFEST_PUBLIC.sha256
-          gh run download "$TEST_RUN" --repo "$REPO" --pattern 'distribution-*' --dir telechargements
+          gh api "repos/$REPO/actions/runs/$TEST_RUN" > "$RUNNER_TEMP/execution.json"
+          gh api "repos/$REPO/actions/runs/$TEST_RUN/attempts/1/jobs?per_page=100" > "$RUNNER_TEMP/taches.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          run = json.loads((tmp/'execution.json').read_text())
+          required = {'id': int(os.environ['TEST_RUN']), 'event': 'push', 'head_branch': 'main',
+                      'head_sha': os.environ['SOURCE_SHA'], 'path': '.github/workflows/tests.yml',
+                      'run_attempt': 1, 'status': 'completed'}
+          if any(run.get(k) != v for k,v in required.items()) or run['repository']['full_name'] != os.environ['REPO']:
+              raise SystemExit('Exécution de test inattendue')
+          jobs = json.loads((tmp/'taches.json').read_text())['jobs']
+          by_name = {job['name']: job for job in jobs}
+          x64 = {f'{os_name} / Python {version}' for os_name in ('ubuntu-26.04', 'windows-latest', 'macos-15-intel')
+                 for version in ('3.11', '3.12')}
+          arm_name = 'macos-15 / Python 3.12'
+          if len(jobs) != 7 or set(by_name) != x64 | {arm_name}:
+              raise SystemExit('Les sept tâches attendues ne sont pas présentes')
+          if any(by_name[name]['status'] != 'completed' or by_name[name]['conclusion'] != 'success' for name in x64):
+              raise SystemExit('Une tâche x64 a échoué')
+          arm = by_name[arm_name]
+          if arm['status'] != 'completed':
+              raise SystemExit('La tâche Apple Silicon est encore en cours')
+          if arm['conclusion'] == 'success':
+              info = 'Le septième contrôle GitHub, sur Apple Silicon, a également réussi.'
+          elif arm['conclusion'] == 'cancelled' and not arm.get('steps') and not arm.get('runner_name'):
+              info = 'La tâche Apple Silicon a été annulée avant attribution d’un Mac. Aucune étape de cette tâche n’a été exécutée sur GitHub.'
+          else:
+              raise SystemExit('Le contrôle Apple Silicon a démarré puis échoué, ou son état est inattendu')
+          (tmp/'situation-arm.txt').write_text(info+'\n')
+          PY
+      - name: Récupérer les trois distributions x64 du contrôle GitHub
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p dist
-          for platform in Linux-x86_64 Windows-x86_64 macOS-arm64 macOS-x86_64; do
+          for platform in Linux-x86_64 Windows-x86_64 macOS-x86_64; do
             archive="$PREFIX-$platform.zip"
-            folder="telechargements/distribution-$platform"
+            folder="$RUNNER_TEMP/distribution-$platform"
+            gh run download "$TEST_RUN" --repo "$REPO" --name "distribution-$platform" --dir "$folder"
             (cd "$folder" && sha256sum --strict -c "$archive.sha256" && unzip -tq "$archive")
             cp "$folder/$archive" "$folder/$archive.sha256" dist/
           done
+      - name: Contrôler l’archive Apple Silicon vérifiée sur le Mac M3
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$PREFIX-macOS-arm64.zip"
+          [[ "$ARM_BLOB" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$REPO/git/blobs/$ARM_BLOB" --jq .content | base64 --decode > "dist/$archive"
+          test "$(git hash-object "dist/$archive")" = "$ARM_BLOB"
+          printf '%s  %s\n' "$ARM_SHA256" "$archive" > "dist/$archive.sha256"
+          (cd dist && sha256sum --strict -c "$archive.sha256" && unzip -tq "$archive")
+      - name: Créer les sources et l’essai Cast3M à partir de la révision vérifiée
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 scripts/package_native_release.py --output "dist/$PREFIX.zip"
           python3 -m zipfile -c "dist/$PREFIX-essai-Cast3M.zip" docs/essai_cast3m/LIRE_EN_PREMIER.txt docs/essai_cast3m/mesh.unv docs/essai_cast3m/verifier.dgibi docs/essai_cast3m/step-vers-hexaedres.png examples/extrusion_pentagonale.step examples/extrusion_pentagonale.json LICENSE
           (cd dist && sha256sum "$PREFIX-essai-Cast3M.zip" > "$PREFIX-essai-Cast3M.zip.sha256" && sha256sum --strict -c ./*.sha256)
-      - name: Publier la préversion
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 12
+      - name: Publier les six archives avec leurs fichiers de contrôle
+        shell: bash
         run: |
-          if gh api "repos/$REPO/git/ref/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; then
-            echo "Ce tag existe déjà. La publication exige un nouveau tag." >&2
-            exit 1
-          fi
+          set -euo pipefail
+          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_SHA"
+          gh api "repos/$REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e --arg ref "refs/tags/$RELEASE_TAG" 'all(.[]; .ref != $ref)' >/dev/null
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           La plaque STEP percée et la poutre en flexion sont accompagnées de calculs Cast3M reproductibles. [Plaque percée](https://github.com/$REPO/tree/$RELEASE_TAG/examples/plaque_percee) · [Flexion sur trois maillages](https://github.com/$REPO/tree/$RELEASE_TAG/examples/cast3m_flexion) · [Évolutions](https://github.com/$REPO/blob/$RELEASE_TAG/NOUVEAUTES.md)
 
@@ -62,6 +114,9 @@ jobs:
 
           **Pour générer ses propres maillages**, choisir le ZIP Windows, Linux ou Mac correspondant à son processeur. Il contient le noyau Rust compilé. Python 3.11 à 3.13 et une connexion Internet pour la première installation sont nécessaires. Le ZIP sans nom de plateforme contient les sources.
 
-          [Guide illustré](https://github.com/$REPO/blob/$RELEASE_TAG/docs/essai_cast3m/README.md) · [Retour d’essai Cast3M](https://github.com/$REPO/issues/new?template=retour_cast3m.yml) · [Tests des archives](https://github.com/$REPO/actions/runs/$TEST_RUN)
+          Les six contrôles en ligne pour Linux x64, Windows x64 et Mac Intel ont réussi avec Python 3.11 et 3.12. $(cat "$RUNNER_TEMP/situation-arm.txt") L’archive Apple Silicon provient de la vérification locale sur Mac M3. Les essais physiques de la plaque percée et de la poutre ont été effectués sur Mac avec Cast3M 2026.0. [Contrôles GitHub](https://github.com/$REPO/actions/runs/$TEST_RUN) · [Mesures de flexion](https://github.com/$REPO/blob/$RELEASE_TAG/examples/cast3m_flexion/resultats.json) · [Résultats de la plaque](https://github.com/$REPO/blob/$RELEASE_TAG/examples/plaque_percee/resultat.json)
+
+          [Guide illustré](https://github.com/$REPO/blob/$RELEASE_TAG/docs/essai_cast3m/README.md) · [Retour d’essai Cast3M](https://github.com/$REPO/issues/new?template=retour_cast3m.yml)
           NOTES
-          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — plaque STEP percée et flexion dans Cast3M" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --repo "$REPO" --target "$SOURCE_SHA" --prerelease --latest=false --title "Mailleur ${RELEASE_TAG#v} — plaque STEP percée et flexion dans Cast3M" --notes-file "$RUNNER_TEMP/notes.md"
+          test "$(gh api "repos/$REPO/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$SOURCE_SHA"
